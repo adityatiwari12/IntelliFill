@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newEntry, newVault } from '../core/catalog';
-import { importEntries } from '../core/import';
+import { importEntries, mergeEntries } from '../core/import';
 import { preferredProfileEntry, profileValues, saveProfileValues } from '../core/profile';
 
 describe('profiles and local imports', () => {
@@ -69,5 +69,61 @@ describe('profiles and local imports', () => {
     expect(entries.some((entry) => entry.values.email === 'ada@example.test')).toBe(true);
     expect(entries.some((entry) => entry.values.githubUrl === 'https://github.com/example')).toBe(true);
     expect(entries.some((entry) => entry.values.firstName)).toBe(false);
+  });
+});
+
+describe('merging imported information', () => {
+  const entry = (
+    category: Parameters<typeof newEntry>[0],
+    label: string,
+    values: Record<string, string>,
+  ) => ({
+    ...newEntry(category),
+    label,
+    values,
+  });
+  it('fills gaps in the main entry instead of adding a duplicate', () => {
+    const vault = newVault();
+    const main = { ...entry('contact', 'Contact details', { email: 'me@example.test' }), isDefault: true };
+    vault.entries.push(main);
+    const summary = mergeEntries(vault, [
+      entry('contact', 'From resume', { email: 'me@example.test', phone: '+911234567890' }),
+    ]);
+    expect(summary).toEqual({ added: 0, updated: 1, unchanged: 0 });
+    expect(vault.entries).toHaveLength(1);
+    expect(main.values).toEqual({ email: 'me@example.test', phone: '+911234567890' });
+  });
+  it('keeps a differing value as a separate entry without overwriting', () => {
+    const vault = newVault();
+    vault.entries.push({
+      ...entry('contact', 'Contact details', { email: 'old@example.test' }),
+      isDefault: true,
+    });
+    const summary = mergeEntries(vault, [entry('contact', 'From resume', { email: 'new@example.test' })]);
+    expect(summary.added).toBe(1);
+    expect(vault.entries.map((item) => item.values.email)).toEqual(['old@example.test', 'new@example.test']);
+    expect(vault.entries[1]!.isDefault).toBe(false);
+  });
+  it('treats education and experience as separate records by institution or organisation', () => {
+    const vault = newVault();
+    const job = entry('experience', 'Mythos', { organisation: 'Mythos', jobTitle: 'SDE Intern' });
+    vault.entries.push(job);
+    const summary = mergeEntries(vault, [
+      entry('experience', 'Mythos', { organisation: 'mythos', workStart: '2026-05-01' }),
+      entry('experience', 'Tokenistt', { organisation: 'Tokenistt', jobTitle: 'Co-founder & CPO' }),
+    ]);
+    expect(summary).toEqual({ added: 1, updated: 1, unchanged: 0 });
+    expect(job.values.workStart).toBe('2026-05-01');
+    expect(vault.entries).toHaveLength(2);
+  });
+  it('matches saved answers and custom fields by label and reports unchanged ones', () => {
+    const vault = newVault();
+    vault.entries.push(entry('answers', 'Hackathon achievements', { answer: '7x winner' }));
+    const summary = mergeEntries(vault, [
+      entry('answers', 'hackathon achievements', { answer: '7x winner' }),
+      entry('custom', 'Year of study', { value: '4th year' }),
+    ]);
+    expect(summary).toEqual({ added: 1, updated: 0, unchanged: 1 });
+    expect(vault.entries.find((item) => item.label === 'Year of study')?.isDefault).toBe(true);
   });
 });
