@@ -30,7 +30,7 @@ import {
 import { catalog, categories, newEntry } from '../core/catalog';
 import { decodeBytes, encodeBytes } from '../core/crypto';
 import { rpc } from '../core/rpc';
-import { importEntries } from '../core/import';
+import { importEntries, mergeEntries } from '../core/import';
 import type { Application, ApplicationStatus, Category, VaultEntry } from '../core/types';
 import { Brand, download, Empty, ErrorNotice, Unlock } from './components';
 import { useVault, type VaultController } from './useVault';
@@ -466,14 +466,17 @@ function VaultEntries({ vault, answers = false }: { vault: VaultController; answ
               event.preventDefault();
               void vault
                 .update((data) => {
-                  data.entries.push(...imported);
+                  mergeEntries(data, imported);
                 })
                 .then((ok) => {
                   if (ok) setImported(undefined);
                 });
             }}
           >
-            <p className="muted">Verify each extracted value. Remove anything you do not want to save.</p>
+            <p className="muted">
+              Verify each extracted value. Remove anything you do not want to save. Details you already have
+              are kept; new ones are added, and a different value is saved alongside the existing one.
+            </p>
             {imported.map((entry) => (
               <div className="panel settings-card" key={entry.id}>
                 <div className="row">
@@ -519,7 +522,7 @@ function VaultEntries({ vault, answers = false }: { vault: VaultController; answ
             ))}
             <ErrorNotice message={vault.error} />
             <button className="button primary" disabled={!imported.length || vault.busy}>
-              Save {imported.length} reviewed entries
+              Merge {imported.length} reviewed entries
             </button>
           </form>
         </Modal>
