@@ -7,3 +7,5 @@ coverage/
 public/wasm/
 .env*
 *.log
+
+IntelliFill prompt.txt
