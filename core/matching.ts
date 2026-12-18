@@ -34,8 +34,21 @@ export function fieldSignature(
     [field.type, field.name, field.htmlId, field.label, field.autocomplete, field.context].join(' '),
   ).slice(0, 650);
 }
+/**
+ * Reduce conversational wording to the thing being asked for:
+ * "What is your full name?*" -> "full name", "Phone number (WhatsApp preferred)" -> "phone number".
+ */
+export function canonicalLabel(text: string): string {
+  let value = normalize(text.replace(/\([^)]*\)/g, ' ').replace(/\*/g, ' '));
+  const lead =
+    /^(?:(?:please|kindly)\s+)?(?:(?:what|which)\s+(?:is|s|are)\s+|whats\s+|(?:enter|provide|share|type|give|state|tell us|add|input|fill in|mention|write)\s+|(?:may|can|could)\s+(?:we|you)\s+(?:have|get|share|provide)\s+)?(?:your\s+|the\s+|ur\s+)?/;
+  for (let i = 0; i < 2; i++) value = value.replace(lead, '');
+  return value.replace(/\s+(?:here|please|below|required|optional)$/, '').trim();
+}
 function contextualLabel(field: FieldDescriptor): string {
-  const label = normalize(field.label || field.name || field.placeholder);
+  const label =
+    canonicalLabel(field.label || field.name || field.placeholder) ||
+    normalize(field.label || field.name || field.placeholder);
   const ctx = normalize(field.context.split('|')[0] ?? '');
   if (label === 'name' && /personal|applicant|identity|contact/.test(ctx)) return 'full name';
   if (label === 'name' && /education|academic|school|university/.test(ctx)) return 'institution';
@@ -216,6 +229,14 @@ function entryValues(entry: VaultEntry): Record<string, string> {
   if (entry.category === 'personal' && !values.fullName && values.firstName && values.lastName) {
     values.fullName = [values.firstName, values.middleName, values.lastName].filter(Boolean).join(' ');
   }
+  if (entry.category === 'personal' && values.fullName && !values.firstName && !values.lastName) {
+    const parts = values.fullName.trim().split(/\s+/);
+    if (parts.length >= 2) {
+      values.firstName = parts[0]!;
+      values.lastName = parts[parts.length - 1]!;
+      if (parts.length > 2 && !values.middleName) values.middleName = parts.slice(1, -1).join(' ');
+    }
+  }
   if (entry.category === 'links' && !values.githubUsername && values.githubUrl) {
     try {
       const url = new URL(values.githubUrl);
@@ -242,7 +263,7 @@ export function identifyField(field: FieldDescriptor): { category: Category; key
     (item) => item.autocomplete && field.autocomplete.split(/\s+/).includes(item.autocomplete),
   );
   const labels = exact(label);
-  const attributes = [normalize(field.name), normalize(field.htmlId), normalize(field.placeholder)]
+  const attributes = [normalize(field.name), normalize(field.htmlId), canonicalLabel(field.placeholder)]
     .filter(Boolean)
     .flatMap(exact);
   const uniqueAttributes = [...new Map(attributes.map((item) => [item.key, item])).values()];
@@ -279,7 +300,7 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
     label,
     normalize(field.name),
     normalize(field.htmlId),
-    normalize(field.placeholder),
+    canonicalLabel(field.placeholder),
   ].filter(Boolean);
   const context = normalize(field.context);
   const learned = vault.mappings.find(

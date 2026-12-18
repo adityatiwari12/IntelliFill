@@ -141,3 +141,65 @@ describe('learning from typed answers', () => {
     );
   });
 });
+
+describe('question-style application forms', () => {
+  function profile(): VaultData {
+    const vault = newVault();
+    vault.entries.push(
+      {
+        ...newEntry('personal'),
+        label: 'About you',
+        isDefault: true,
+        values: { firstName: 'Aditya', lastName: 'Tiwari' },
+      },
+      {
+        ...newEntry('contact'),
+        label: 'Contact details',
+        isDefault: true,
+        values: { email: 'me@gmail.test', phone: '+919876543210' },
+      },
+    );
+    return vault;
+  }
+  it('fills full name, email and phone asked as questions', () => {
+    const vault = profile();
+    const name = reviewField(
+      field({ label: 'What is your full name?*', placeholder: 'Your full name*' }),
+      vault,
+      SITE,
+    );
+    expect(name.candidates[0]?.value).toBe('Aditya Tiwari');
+    expect(name.status).toBe('ready');
+    const email = reviewField(
+      field({ type: 'email', label: 'What is your email address?*', placeholder: 'olivia@manatal.com' }),
+      vault,
+      SITE,
+    );
+    expect(email.candidates[0]?.value).toBe('me@gmail.test');
+    expect(email.status).toBe('ready');
+    const phone = reviewField(
+      field({ type: 'tel', label: 'Phone number (WhatsApp preferred)', placeholder: 'Enter a phone number' }),
+      vault,
+      SITE,
+    );
+    expect(phone.candidates[0]?.value).toBe('+919876543210');
+    expect(phone.status).toBe('ready');
+    for (const label of [
+      'Please enter your first name',
+      "What's your last name?",
+      'Your email ID',
+      'Kindly provide your mobile number',
+    ])
+      expect(reviewField(field({ label }), vault, SITE).status, label).toBe('ready');
+  });
+  it('splits a stored full name when a form asks for first and last name', () => {
+    const vault = newVault();
+    vault.entries.push({
+      ...newEntry('personal'),
+      label: 'About you',
+      values: { fullName: 'Aditya Kumar Tiwari' },
+    });
+    expect(top(field({ label: 'First name' }), vault)?.value).toBe('Aditya');
+    expect(top(field({ label: 'Last name' }), vault)?.value).toBe('Tiwari');
+  });
+});
