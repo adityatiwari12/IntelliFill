@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Example university application</title>
+    <style>
+      body {
+        font: 16px system-ui;
+        max-width: 700px;
+        margin: 30px auto;
+      }
+      label {
+        display: block;
+        margin: 16px 0;
+      }
+      input,
+      select,
+      textarea {
+        display: block;
+        padding: 8px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      fieldset {
+        margin-bottom: 20px;
+      }
+      button {
+        padding: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>University application</h1>
+    <form id="application">
+      <fieldset>
+        <legend>Personal information</legend>
+        <label>First name<input id="first" name="firstName" autocomplete="given-name" required /></label
+        ><label>Surname<input id="last" name="surname" autocomplete="family-name" required /></label
+        ><label
+          >Email address<input id="email" name="email" type="email" autocomplete="email" required /></label
+        ><label>College email ID<input id="college-email" name="collegeMail" /></label
+        ><label>Mobile number<input id="phone" name="phone" type="tel" autocomplete="tel" /></label
+        ><input type="hidden" name="email" id="hidden" /><label
+          >Password<input id="password" type="password"
+        /></label>
+      </fieldset>
+      <fieldset>
+        <legend>Education</legend>
+        <label>Name<input id="school" name="institution" /></label
+        ><label>Graduation date<input type="date" name="graduationDate" /></label
+        ><label
+          >Country<select name="country">
+            <option value="">Select</option>
+            <option value="IN">India</option>
+            <option value="US">United States</option>
+          </select></label
+        >
+      </fieldset>
+      <fieldset>
+        <legend>Professional links</legend>
+        <label>Where can we find your public code repositories?<input type="url" name="repository" /></label
+        ><label>Summary<textarea name="summary"></textarea></label>
+      </fieldset>
+      <label>Prepopulated information<input id="existing" name="fullName" value="Existing value" /></label>
+      <div id="dynamic"></div>
+      <button type="button" id="add">Add experience field</button
+      ><button type="submit">Submit application</button>
+    </form>
+    <script>
+      document.querySelector('#application').addEventListener('submit', (e) => {
+        e.preventDefault();
+        document.body.dataset.submitted = 'true';
+      });
+      document.querySelector('#add').addEventListener('click', () => {
+        document.querySelector('#dynamic').innerHTML = '<label>Job title<input name="jobTitle"></label>';
+      });
+    </script>
+  </body>
+</html>

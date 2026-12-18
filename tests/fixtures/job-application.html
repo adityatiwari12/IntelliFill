@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Example engineering application</title>
+  </head>
+  <body>
+    <h1>Software engineering internship</h1>
+    <form>
+      <fieldset>
+        <legend>Applicant details</legend>
+        <label>Given name <input autocomplete="given-name" name="given_name" required /></label><br />
+        <label>Family name <input autocomplete="family-name" name="family_name" required /></label><br />
+        <label>Contact email <input type="email" name="contact_email" required /></label><br />
+      </fieldset>
+      <fieldset>
+        <legend>Professional background</legend>
+        <label>Current employer <input name="current_employer" /></label><br />
+        <label
+          >Share a link to your public code repositories
+          <input type="url" name="public_repositories" /></label
+        ><br />
+        <label>Expected compensation <input name="salary_expectations" /></label><br />
+        <label>Why are you interested in this role? <textarea name="motivation"></textarea></label><br />
+        <label>Resume <input type="file" accept="application/pdf" /></label>
+      </fieldset>
+      <button type="submit">Submit application</button>
+    </form>
+  </body>
+</html>

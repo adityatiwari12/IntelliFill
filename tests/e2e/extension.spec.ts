@@ -1,0 +1,136 @@
+import { test, expect, chromium } from '@playwright/test';
+import { mkdtemp, cp, readFile, writeFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+test('encrypted vault, approved autofill and undo in a real Chromium extension', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'intellifill-e2e-'));
+  const extension = join(directory, 'extension');
+  await cp(resolve('.output/chrome-mv3'), extension, { recursive: true });
+  const manifestPath = join(extension, 'manifest.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  // Restrict the test extension to the local fixture.
+  manifest.host_permissions = ['http://127.0.0.1/*'];
+  manifest.content_scripts[0].matches = ['http://127.0.0.1/*'];
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  const fixture = await readFile(resolve('tests/fixtures/application.html'));
+  const server = createServer((_request, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    response.end(fixture);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server failed');
+  const context = await chromium.launchPersistentContext(join(directory, 'profile'), {
+    channel: 'chromium',
+    executablePath: process.env.INTELLIFILL_BROWSER_PATH,
+    headless: true,
+    args: [
+      `--disable-extensions-except=${extension}`,
+      `--load-extension=${extension}`,
+      '--enable-unsafe-extension-debugging',
+    ],
+  });
+  try {
+    const serviceWorker =
+      context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15_000 }));
+    const extensionUrl = new URL(serviceWorker.url());
+    const origin = `${extensionUrl.protocol}//${extensionUrl.host}`;
+    const dashboard = await context.newPage();
+    dashboard.setDefaultTimeout(12_000);
+    await dashboard.goto(`${origin}/dashboard.html`);
+    console.log('Extension dashboard loaded');
+    await dashboard.getByRole('button', { name: 'Get started' }).click();
+    await dashboard.getByLabel('First name', { exact: true }).fill('Ada');
+    await dashboard.getByLabel('Last name', { exact: true }).fill('Lovelace');
+    await dashboard.getByLabel('Email', { exact: true }).fill('ada@example.test');
+    await dashboard.getByLabel('GitHub URL', { exact: true }).fill('https://github.com/example');
+    await dashboard.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(dashboard.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+    console.log('Vault created');
+    await dashboard.getByRole('button', { name: 'Personal Vault', exact: true }).click();
+    await expect(dashboard.getByLabel('First name', { exact: true })).toHaveValue('Ada');
+    await expect(dashboard.getByLabel('Email', { exact: true })).toHaveValue('ada@example.test');
+    const webpage = await context.newPage();
+    await webpage.goto(`http://127.0.0.1:${address.port}/`);
+    // Learning works on a fresh form without pressing Autofill first.
+    await expect(webpage.locator('[data-intellifill-autofill]')).toBeVisible();
+    await webpage.locator('#college-email').click();
+    await webpage.keyboard.type('ada@college.example.edu');
+    await webpage.keyboard.press('Tab');
+    await webpage.keyboard.type('+919876543210');
+    await webpage.keyboard.press('Tab');
+    await expect(webpage.locator('[data-intellifill-saved]')).toBeVisible();
+    await expect(dashboard.getByLabel('College email', { exact: true })).toHaveValue(
+      'ada@college.example.edu',
+    );
+    await expect(dashboard.getByLabel('Email', { exact: true })).toHaveValue('ada@example.test');
+    await expect(dashboard.getByLabel('Phone number', { exact: true })).toHaveValue('+919876543210');
+    await webpage.reload();
+    console.log('Learned without a scan');
+    const tabId = await serviceWorker.evaluate(async (port) => {
+      const api = (
+        globalThis as unknown as {
+          chrome: { tabs: { query: (query: object) => Promise<{ url?: string; id?: number }[]> } };
+        }
+      ).chrome;
+      const tabs = await api.tabs.query({});
+      return tabs.find((tab) => tab.url?.includes(`127.0.0.1:${port}`))?.id;
+    }, address.port);
+    const review = await context.newPage();
+    await review.goto(`${origin}/review.html?tab=${tabId}`);
+    console.log('Review loaded for tab', tabId);
+    await expect(review.getByRole('button', { name: /Fill [1-9]\d* selected fields/ })).toBeEnabled({
+      timeout: 10_000,
+    });
+    const semanticStart = Date.now();
+    await review.getByRole('button', { name: 'Find more matches' }).click();
+    await expect(
+      review.getByText('Additional matching complete. Review the suggested values below.'),
+    ).toBeVisible({ timeout: 95_000 });
+    console.log(`Local semantic matching completed in ${Date.now() - semanticStart} ms`);
+    await review.getByRole('button', { name: /Fill [1-9]\d* selected fields/ }).click();
+    await expect(webpage.locator('#first')).toHaveValue('Ada');
+    await expect(webpage.locator('#last')).toHaveValue('Lovelace');
+    await expect(webpage.locator('#email')).toHaveValue('ada@example.test');
+    await expect(webpage.locator('#hidden')).toHaveValue('');
+    await expect(webpage.locator('#password')).toHaveValue('');
+    await expect(webpage.locator('#existing')).toHaveValue('Existing value');
+    await expect(webpage.locator('body')).not.toHaveAttribute('data-submitted', 'true');
+    await review.getByRole('button', { name: 'Undo last fill' }).click();
+    await expect(webpage.locator('#first')).toHaveValue('');
+    await expect(webpage.locator('#email')).toHaveValue('');
+    await webpage.getByRole('button', { name: 'Add experience field' }).click();
+    await review.getByRole('button', { name: 'Scan current form' }).click();
+    await expect(review.getByText('Job title', { exact: true })).toBeVisible();
+    await webpage.locator('#school').fill('Example University');
+    await webpage.locator('#password').fill('do-not-learn');
+    await webpage.locator('#password').blur();
+    await expect(dashboard.getByLabel('Institution', { exact: true })).toHaveValue('Example University');
+    const nextApplication = await context.newPage();
+    await nextApplication.goto(`http://127.0.0.1:${address.port}/`);
+    const prompt = nextApplication.locator('[data-intellifill-autofill]');
+    await expect(prompt).toBeVisible();
+    await expect(nextApplication.locator('#first')).toHaveValue('');
+    const bounds = await prompt.boundingBox();
+    if (!bounds) throw new Error('Autofill prompt was not visible');
+    await nextApplication.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height - 28);
+    await expect(nextApplication.locator('#first')).toHaveValue('Ada');
+    await expect(nextApplication.locator('#school')).toHaveValue('Example University');
+    await expect(nextApplication.locator('#email')).toHaveValue('ada@example.test');
+    await expect(nextApplication.locator('#college-email')).toHaveValue('ada@college.example.edu');
+    await expect(nextApplication.locator('#password')).toHaveValue('');
+    await expect(nextApplication.locator('body')).not.toHaveAttribute('data-submitted', 'true');
+    await dashboard.reload();
+    await expect(dashboard.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+    await dashboard.getByRole('button', { name: 'Personal Vault', exact: true }).click();
+    await expect(dashboard.getByLabel('Institution', { exact: true })).toHaveValue('Example University');
+    await dashboard.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(dashboard.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+    server.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
