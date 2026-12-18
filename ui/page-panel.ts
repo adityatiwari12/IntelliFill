@@ -149,7 +149,9 @@ export class ReviewPanel {
 
   private rowView(row: ReportRow): HTMLDivElement {
     const root = el('div', { className: 'row' });
-    const label = el('button', { className: 'label', type: 'button', title: 'Show on page' }, row.label);
+    // Sites often put their own "*" in the label; the panel adds one for required fields.
+    const text = row.label.replace(/\s*\*+\s*$/, '') || row.label;
+    const label = el('button', { className: 'label', type: 'button', title: 'Show on page' }, text);
     if (row.required) label.append(el('span', { className: 'req' }, ' *'));
     label.addEventListener('click', () => this.hooks.focus(row.fieldId));
     const badge = el('span', { className: 'badge' });
