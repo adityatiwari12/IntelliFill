@@ -135,7 +135,8 @@ export default defineUnlistedScript(() => {
     if (!(
       control instanceof HTMLInputElement ||
       control instanceof HTMLTextAreaElement ||
-      control instanceof HTMLSelectElement
+      control instanceof HTMLSelectElement ||
+      control.matches('[role="radiogroup"], [role="listbox"]')
     ))
       return false;
     if (control.closest('[role="search"], [contenteditable="true"]')) return false;
@@ -208,6 +209,19 @@ export default defineUnlistedScript(() => {
     const id = panel && control instanceof HTMLElement ? session.idOf(control) : undefined;
     if (id && panel?.has(id)) panel.sync(id);
   }
+  // Div-based radios and dropdowns (Google Forms and similar) fire no input/change events.
+  document.addEventListener('click', (event) => {
+    if (!event.isTrusted) return;
+    const group = session.choiceGroup(event.composedPath()[0]);
+    if (!group) return;
+    // Let the page update aria-checked / aria-selected before reading the answer.
+    setTimeout(() => {
+      edited.add(group);
+      learnControl(group);
+      const id = panel ? session.idOf(group) : undefined;
+      if (id && panel?.has(id)) panel.sync(id);
+    }, 60);
+  });
   document.addEventListener('change', learnEdited, true);
   document.addEventListener('focusout', learnEdited, true);
   document.addEventListener(

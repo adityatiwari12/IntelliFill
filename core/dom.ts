@@ -15,7 +15,8 @@ interface Original {
   fieldId: string;
   signature: string;
 }
-const selector = 'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="textbox"]';
+const ariaChoice = '[role="radiogroup"], [role="listbox"]';
+const selector = `input, textarea, select, [contenteditable="true"], [role="combobox"], [role="textbox"], ${ariaChoice}`;
 const text = (value: string | null | undefined, limit = 300) =>
   (value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit);
 function isInput(el: Control): el is HTMLInputElement {
@@ -26,6 +27,47 @@ function isSelect(el: Control): el is HTMLSelectElement {
 }
 function isTextArea(el: Control): el is HTMLTextAreaElement {
   return el.tagName === 'TEXTAREA';
+}
+/** Choice widgets built from divs (Google Forms, Material, many React kits) rather than native controls. */
+function ariaKind(el: Control): 'radiogroup' | 'listbox' | undefined {
+  if (isInput(el) || isSelect(el) || isTextArea(el)) return undefined;
+  const role = el.getAttribute('role');
+  return role === 'radiogroup' || role === 'listbox' ? role : undefined;
+}
+function ariaItems(el: Control): HTMLElement[] {
+  const kind = ariaKind(el);
+  if (!kind) return [];
+  const role = kind === 'radiogroup' ? 'radio' : 'option';
+  const root = el.getRootNode() as Document | ShadowRoot;
+  // Dropdown options are often rendered in a popup the listbox points to.
+  const owned = `${el.getAttribute('aria-owns') ?? ''} ${el.getAttribute('aria-controls') ?? ''}`
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => root.getElementById(id))
+    .filter((node): node is HTMLElement => !!node);
+  const items = [el, ...owned].flatMap((scope) => [
+    ...scope.querySelectorAll<HTMLElement>(`[role="${role}"]`),
+  ]);
+  return [...new Set(items)].filter((item) => item.getAttribute('aria-disabled') !== 'true');
+}
+const itemValue = (item: HTMLElement) =>
+  text(item.getAttribute('data-value') ?? (item.getAttribute('aria-label') || item.textContent), 500);
+const itemLabel = (item: HTMLElement) =>
+  text(item.getAttribute('aria-label') || item.textContent) || itemValue(item);
+const itemChosen = (item: HTMLElement) =>
+  item.getAttribute('aria-checked') === 'true' || item.getAttribute('aria-selected') === 'true';
+/** Press an element the way a pointer would; div widgets often listen for mousedown/mouseup, not click. */
+function activate(node: HTMLElement) {
+  const view = node.ownerDocument.defaultView!;
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'])
+    node.dispatchEvent(
+      new (type.startsWith('pointer') ? view.PointerEvent : view.MouseEvent)(type, {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+  node.click();
 }
 function visible(el: HTMLElement): boolean {
   if (!el.isConnected || !el.getClientRects().length || el.closest('[hidden],[inert],[aria-hidden="true"]'))
@@ -96,6 +138,10 @@ function contextFor(el: Control): string {
   );
 }
 function readControl(el: Control, group: HTMLInputElement[]): string {
+  if (ariaKind(el)) {
+    const chosen = ariaItems(el).find(itemChosen);
+    return chosen ? itemValue(chosen) : '';
+  }
   if (group.length) return group.find((radio) => radio.checked)?.value ?? '';
   if (isInput(el) && el.type === 'checkbox') return String(el.checked);
   if (isInput(el) || isSelect(el) || isTextArea(el)) return el.value;
@@ -119,6 +165,15 @@ function dispatch(el: Control) {
   el.dispatchEvent(new EventClass('change', { bubbles: true, composed: true }));
 }
 function writeControl(el: Control, group: HTMLInputElement[], value: string): void {
+  const kind = ariaKind(el);
+  if (kind) {
+    const target = ariaItems(el).find((item) => itemValue(item) === value);
+    if (!target) throw new Error('Option not found');
+    if (itemChosen(target)) return;
+    if (kind === 'listbox') activate(el);
+    activate(target);
+    return;
+  }
   if (group.length) {
     const selected = group.find((radio) => radio.value === value);
     if (selected && !selected.checked) selected.click();
@@ -137,15 +192,20 @@ function writeControl(el: Control, group: HTMLInputElement[], value: string): vo
   } else throw new Error('Custom control requires manual entry');
 }
 function descriptor(el: Control, id: string, group: HTMLInputElement[]): FieldDescriptor {
-  const type = isInput(el)
-    ? el.type
-    : isSelect(el)
-      ? 'select'
-      : isTextArea(el)
-        ? 'textarea'
-        : el.isContentEditable
-          ? 'contenteditable'
-          : 'custom';
+  const kind = ariaKind(el);
+  const type = kind
+    ? kind === 'radiogroup'
+      ? 'radio'
+      : 'select'
+    : isInput(el)
+      ? el.type
+      : isSelect(el)
+        ? 'select'
+        : isTextArea(el)
+          ? 'textarea'
+          : el.isContentEditable
+            ? 'contenteditable'
+            : 'custom';
   const label = fieldLabel(el);
   const name = el.getAttribute('name') ?? '';
   const autocomplete = el.getAttribute('autocomplete') ?? '';
@@ -168,16 +228,21 @@ function descriptor(el: Control, id: string, group: HTMLInputElement[]): FieldDe
       'custom',
       'search',
     ].includes(type) ||
-    (type === 'radio' && !group.length) ||
+    (type === 'radio' && !group.length && !kind) ||
     el.matches(':disabled,[readonly],[aria-disabled="true"]') ||
     (isSelect(el) && el.multiple) ||
     !visible(el);
-  const options = isSelect(el)
-    ? Array.from(el.options)
-        .filter((option) => !option.disabled && option.value)
+  const options = kind
+    ? ariaItems(el)
+        .map((item) => ({ label: itemLabel(item), value: itemValue(item) }))
+        .filter((option) => option.value)
         .slice(0, 250)
-        .map((option) => ({ label: text(option.textContent), value: option.value.slice(0, 500) }))
-    : group.map((radio) => ({ label: fieldLabel(radio), value: radio.value }));
+    : isSelect(el)
+      ? Array.from(el.options)
+          .filter((option) => !option.disabled && option.value)
+          .slice(0, 250)
+          .map((option) => ({ label: text(option.textContent), value: option.value.slice(0, 500) }))
+      : group.map((radio) => ({ label: fieldLabel(radio), value: radio.value }));
   const field: FieldDescriptor = {
     id,
     signature: '',
@@ -218,7 +283,10 @@ function collect(root: Document | ShadowRoot, controls: Control[], depth = 0) {
   if (depth > 8 || controls.length >= 500) return;
   for (const el of root.querySelectorAll<HTMLElement>(selector)) {
     if (controls.length >= 500) break;
-    if (visible(el) && !(isInput(el) && el.type === 'hidden')) controls.push(el);
+    if (!visible(el) || (isInput(el) && el.type === 'hidden')) continue;
+    // A role="radiogroup" wrapping native radios is scanned through the radios themselves.
+    if (ariaKind(el) && !ariaItems(el).length) continue;
+    controls.push(el);
   }
   for (const el of root.querySelectorAll<HTMLElement>('*')) {
     if (el.shadowRoot) collect(el.shadowRoot, controls, depth + 1);
@@ -332,6 +400,13 @@ export class FormSession {
       try {
         writeControl(control, group, item.value);
         await new Promise((resolve) => setTimeout(resolve, 40));
+        // Div-based widgets may update their state a little later.
+        for (
+          let wait = 0;
+          ariaKind(control) && wait < 8 && readControl(control, group) !== item.value;
+          wait++
+        )
+          await new Promise((resolve) => setTimeout(resolve, 50));
         const after = readControl(control, group);
         if (
           after !== item.value ||
@@ -397,6 +472,17 @@ export class FormSession {
       );
     }
     return located && this.captureOne(located);
+  }
+  /** The div-based choice widget (radio group or listbox) a clicked radio/option belongs to. */
+  choiceGroup(target: EventTarget | undefined): HTMLElement | undefined {
+    if (!(target instanceof Element)) return;
+    const item = target.closest<HTMLElement>('[role="radio"], [role="option"]');
+    if (!item) return;
+    const direct = item.closest<HTMLElement>(ariaChoice);
+    if (direct && ariaItems(direct).includes(item)) return direct;
+    for (const { control } of this.located.values())
+      if (ariaKind(control) && ariaItems(control).includes(item)) return control;
+    return undefined;
   }
   /** Field id of a scanned control (or a radio in a scanned group). */
   idOf(control: HTMLElement): string | undefined {
