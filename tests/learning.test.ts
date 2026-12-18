@@ -271,6 +271,12 @@ describe('Indian college form wording', () => {
       );
     expect(reviewField(field({ label: 'Branch' }), college(), SITE).status).toBe('ready');
   });
+  it('recognises "name of the candidate" style labels', () => {
+    const vault = newVault();
+    vault.entries.push({ ...newEntry('personal'), label: 'You', values: { fullName: 'Aarav Sharma' } });
+    for (const label of ['Name of the candidate', 'Student name', 'Name of applicant'])
+      expect(reviewField(field({ label }), vault, SITE).status, label).toBe('ready');
+  });
   it('does not offer a past employer as the current one', () => {
     expect(rankCandidates(field({ label: 'Current company' }), college(), SITE)).toEqual([]);
     expect(rankCandidates(field({ label: 'Company name' }), college(), SITE)[0]?.value).toBe('Past Co');
