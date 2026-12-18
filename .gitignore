@@ -9,3 +9,6 @@ public/wasm/
 *.log
 
 IntelliFill prompt.txt
+
+# Personal profile files and local experiments (never commit personal data)
+.local/
