@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Summer Internship 2027 – Application</title>
+    <style>
+      body {
+        font:
+          15px/1.4 system-ui,
+          sans-serif;
+        background: #f4f5f7;
+        margin: 0;
+        color: #1f2937;
+      }
+      main {
+        max-width: 720px;
+        margin: 24px auto;
+        background: #fff;
+        border-radius: 12px;
+        padding: 28px 32px;
+        box-shadow: 0 1px 3px #0002;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 22px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 22px 0 8px;
+        color: #4f46e5;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px 16px;
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      input,
+      select,
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1px solid #d1d5db;
+        border-radius: 7px;
+        font: inherit;
+      }
+      textarea {
+        min-height: 70px;
+      }
+      .full {
+        grid-column: 1 / -1;
+      }
+      button {
+        margin-top: 20px;
+        padding: 10px 18px;
+        border: 0;
+        border-radius: 8px;
+        background: #4f46e5;
+        color: #fff;
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Summer Internship 2027</h1>
+      <p>Software engineering intern · Bengaluru / Remote</p>
+      <form id="apply">
+        <section aria-label="Personal details">
+          <h2>Personal details</h2>
+          <div class="row">
+            <div><label for="fn">Full Name *</label><input id="fn" name="applicant_name" required /></div>
+            <div><label for="dob">Date of Birth</label><input id="dob" type="date" name="dob" /></div>
+            <div>
+              <label for="gender">Gender</label>
+              <select id="gender" name="gender">
+                <option value="">Select</option>
+                <option value="M">Male</option>
+                <option value="F">Female</option>
+                <option value="O">Other</option>
+              </select>
+            </div>
+            <div><label for="mob">Mobile No.</label><input id="mob" name="mobile" type="tel" /></div>
+            <div>
+              <label for="pem">Personal Email</label
+              ><input id="pem" name="personal_email" type="email" required />
+            </div>
+            <div>
+              <label for="cem">College Email ID</label><input id="cem" name="college_email" type="email" />
+            </div>
+            <div><label for="city">Current City</label><input id="city" name="city" /></div>
+            <div>
+              <label for="country">Country</label>
+              <select id="country" name="country">
+                <option value="">Select</option>
+                <option value="US">United States</option>
+                <option value="IN">India</option>
+                <option value="GB">United Kingdom</option>
+              </select>
+            </div>
+          </div>
+        </section>
+        <section aria-label="Education">
+          <h2>Education</h2>
+          <div class="row">
+            <div class="full">
+              <label for="col">College / University Name</label><input id="col" name="college" />
+            </div>
+            <div>
+              <label for="deg">Degree</label>
+              <select id="deg" name="degree">
+                <option value="">Select</option>
+                <option>B.Tech</option>
+                <option>B.E.</option>
+                <option>M.Tech</option>
+                <option>BCA</option>
+              </select>
+            </div>
+            <div><label for="br">Branch / Major</label><input id="br" name="branch" /></div>
+            <div>
+              <label for="yog">Year of Graduation</label>
+              <select id="yog" name="grad_year">
+                <option value="">Select</option>
+                <option>2026</option>
+                <option>2027</option>
+                <option>2028</option>
+              </select>
+            </div>
+            <div><label for="cg">CGPA (out of 10)</label><input id="cg" name="cgpa" /></div>
+          </div>
+        </section>
+        <section aria-label="Profiles">
+          <h2>Profiles</h2>
+          <div class="row">
+            <div><label for="li">LinkedIn Profile</label><input id="li" name="linkedin" type="url" /></div>
+            <div><label for="gh">GitHub Profile</label><input id="gh" name="github" type="url" /></div>
+            <div class="full">
+              <label for="why">Why do you want to intern with us?</label
+              ><textarea id="why" name="why_us"></textarea>
+            </div>
+            <div class="full">
+              <label for="cv">Resume (PDF)</label><input id="cv" type="file" name="resume" />
+            </div>
+          </div>
+        </section>
+        <button type="submit">Submit application</button>
+      </form>
+    </main>
+    <script>
+      document.querySelector('#apply').addEventListener('submit', (e) => {
+        e.preventDefault();
+        document.body.dataset.submitted = 'true';
+      });
+    </script>
+  </body>
+</html>

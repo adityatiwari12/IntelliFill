@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hackathon Registration 2027</title>
+    <!-- Mimics the structure of a Google Forms page: div-based radios and dropdown, aria-labelledby text boxes. -->
+    <style>
+      body {
+        font:
+          14px/1.45 Roboto,
+          system-ui,
+          sans-serif;
+        background: #f0ebf8;
+        margin: 0;
+        color: #202124;
+      }
+      .wrap {
+        max-width: 640px;
+        margin: 18px auto;
+      }
+      .card {
+        background: #fff;
+        border-radius: 8px;
+        padding: 22px 24px;
+        margin-bottom: 12px;
+        border: 1px solid #dadce0;
+      }
+      .head {
+        border-top: 10px solid #673ab7;
+      }
+      .head h1 {
+        margin: 0 0 6px;
+        font-size: 26px;
+        font-weight: 400;
+      }
+      .q {
+        font-size: 15px;
+        margin-bottom: 14px;
+      }
+      .req {
+        color: #d93025;
+      }
+      input[type='text'] {
+        border: 0;
+        border-bottom: 1px solid #dadce0;
+        width: 60%;
+        padding: 6px 0;
+        font: inherit;
+        outline: none;
+      }
+      [role='radio'] {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 0;
+        cursor: pointer;
+      }
+      [role='radio']::before {
+        content: '';
+        width: 16px;
+        height: 16px;
+        border: 2px solid #5f6368;
+        border-radius: 50%;
+        box-sizing: border-box;
+      }
+      [role='radio'][aria-checked='true']::before {
+        border: 5px solid #673ab7;
+      }
+      [role='listbox'] {
+        display: inline-block;
+        border: 1px solid #dadce0;
+        border-radius: 4px;
+        padding: 8px 12px;
+        min-width: 180px;
+        cursor: pointer;
+      }
+      [role='option'] {
+        display: none;
+        padding: 4px 0;
+      }
+      [role='option'][aria-selected='true'],
+      [role='listbox'].open [role='option'] {
+        display: block;
+      }
+      button.submit {
+        background: #673ab7;
+        color: #fff;
+        border: 0;
+        border-radius: 4px;
+        padding: 9px 22px;
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="card head">
+        <h1>Hackathon Registration 2027</h1>
+        <div>Register your team. <span class="req">* Indicates required question</span></div>
+      </div>
+      <form id="mG61Hd">
+        <div class="card" role="listitem">
+          <div class="q" id="i1" role="heading" aria-level="3">Full name <span class="req">*</span></div>
+          <input type="text" aria-labelledby="i1" required aria-required="true" />
+        </div>
+        <div class="card" role="listitem">
+          <div class="q" id="i2" role="heading" aria-level="3">Email address <span class="req">*</span></div>
+          <input type="text" aria-labelledby="i2" required aria-required="true" />
+        </div>
+        <div class="card" role="listitem">
+          <div class="q" id="i3" role="heading" aria-level="3">College name</div>
+          <input type="text" aria-labelledby="i3" />
+        </div>
+        <div class="card" role="listitem">
+          <div class="q" id="i4" role="heading" aria-level="3">WhatsApp number</div>
+          <input type="text" aria-labelledby="i4" />
+        </div>
+        <div class="card" role="listitem">
+          <div class="q" id="i5" role="heading" aria-level="3">Year of study</div>
+          <div role="radiogroup" aria-labelledby="i5">
+            <div role="radio" aria-checked="false" data-value="1st year" tabindex="0">1st year</div>
+            <div role="radio" aria-checked="false" data-value="2nd year" tabindex="-1">2nd year</div>
+            <div role="radio" aria-checked="false" data-value="3rd year" tabindex="-1">3rd year</div>
+            <div role="radio" aria-checked="false" data-value="4th year" tabindex="-1">4th year</div>
+          </div>
+        </div>
+        <div class="card" role="listitem">
+          <div class="q" id="i6" role="heading" aria-level="3">T-shirt size</div>
+          <div role="listbox" aria-labelledby="i6" tabindex="0">
+            <div role="option" aria-selected="true" data-value="">Choose</div>
+            <div role="option" aria-selected="false" data-value="S">S</div>
+            <div role="option" aria-selected="false" data-value="M">M</div>
+            <div role="option" aria-selected="false" data-value="L">L</div>
+          </div>
+        </div>
+        <div class="card" role="listitem">
+          <div class="q" id="i7" role="heading" aria-level="3">GitHub profile link</div>
+          <input type="text" aria-labelledby="i7" />
+        </div>
+        <button class="submit" type="submit">Submit</button>
+      </form>
+    </div>
+    <script>
+      for (const group of document.querySelectorAll('[role=radiogroup]'))
+        group.addEventListener('click', (e) => {
+          const radio = e.target.closest('[role=radio]');
+          if (!radio) return;
+          for (const r of group.querySelectorAll('[role=radio]'))
+            r.setAttribute('aria-checked', String(r === radio));
+        });
+      for (const box of document.querySelectorAll('[role=listbox]'))
+        box.addEventListener('click', (e) => {
+          const option = e.target.closest('[role=option]');
+          if (box.classList.contains('open') && option) {
+            for (const o of box.querySelectorAll('[role=option]'))
+              o.setAttribute('aria-selected', String(o === option));
+            box.classList.remove('open');
+          } else box.classList.add('open');
+        });
+      document.querySelector('form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        document.body.dataset.submitted = 'true';
+      });
+    </script>
+  </body>
+</html>
