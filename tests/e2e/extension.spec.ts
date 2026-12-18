@@ -121,6 +121,12 @@ test('encrypted vault, approved autofill and undo in a real Chromium extension',
     await expect(nextApplication.locator('#email')).toHaveValue('ada@example.test');
     await expect(nextApplication.locator('#college-email')).toHaveValue('ada@college.example.edu');
     await expect(nextApplication.locator('#password')).toHaveValue('');
+    // Review panel opens with the first field that needs attention focused; editing it fills the page.
+    await expect(nextApplication.locator('[data-intellifill-panel]')).toBeVisible();
+    await expect(nextApplication.locator('[data-intellifill-autofill]')).toHaveCount(0);
+    await nextApplication.keyboard.type('01012028');
+    await nextApplication.keyboard.press('Tab');
+    await expect(nextApplication.locator('input[name="graduationDate"]')).toHaveValue('2028-01-01');
     await expect(nextApplication.locator('body')).not.toHaveAttribute('data-submitted', 'true');
     await dashboard.reload();
     await expect(dashboard.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();

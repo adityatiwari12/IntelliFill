@@ -426,7 +426,11 @@ export class FormSession {
     if (after !== value) return { fieldId: id, ok: false, reason: 'The site changed this value' };
     return valid
       ? { fieldId: id, ok: true }
-      : { fieldId: id, ok: true, reason: control instanceof HTMLInputElement ? control.validationMessage : '' };
+      : {
+          fieldId: id,
+          ok: true,
+          reason: control instanceof HTMLInputElement ? control.validationMessage : '',
+        };
   }
   captureById(id: string) {
     const found = this.located.get(id);

@@ -1,11 +1,47 @@
 import { browser } from 'wxt/browser';
 import { FormSession } from '../core/dom';
+import type { AutofillReport } from '../core/types';
+import { ReviewPanel } from '../ui/page-panel';
 
 export default defineUnlistedScript(() => {
   const scope = globalThis as typeof globalThis & { __intelliFillAgent?: boolean };
   if (scope.__intelliFillAgent) return;
   scope.__intelliFillAgent = true;
   const session = new FormSession();
+  let panel: ReviewPanel | undefined;
+  async function requestAutofill(): Promise<AutofillReport> {
+    const result = (await browser.runtime.sendMessage({ channel: 'intellifill-autofill' })) as {
+      ok: boolean;
+      value?: AutofillReport;
+      error?: string;
+    };
+    if (!result?.ok || !result.value) throw new Error(result?.error || 'Unable to autofill. Try again.');
+    return result.value;
+  }
+  async function learnField(fieldId: string): Promise<boolean> {
+    const captured = session.captureById(fieldId);
+    if (!captured) return false;
+    const response = (await browser.runtime
+      .sendMessage({ channel: 'intellifill-learn', documentToken: session.documentToken, ...captured })
+      .catch(() => undefined)) as { ok?: boolean; saved?: false | { kind: string } } | undefined;
+    return !!(response?.ok && response.saved && response.saved.kind !== 'known');
+  }
+  function openPanel(report: AutofillReport) {
+    panel?.host.remove();
+    panel = new ReviewPanel(report, {
+      setValue: (id, value) => session.setValue(id, value),
+      read: (id) => session.read(id),
+      focus: (id) => session.focus(id),
+      learn: learnField,
+      undo: () => session.undo(),
+      refill: requestAutofill,
+      onClose: () => {
+        panel = undefined;
+      },
+    });
+    document.body.append(panel.host);
+    panel.focusFirst();
+  }
   let promptHost: HTMLDivElement | undefined;
   let promptShown = false;
   let promptUrl = location.href;
@@ -41,7 +77,7 @@ export default defineUnlistedScript(() => {
     close.className = 'close';
     close.type = 'button';
     close.setAttribute('aria-label', 'Dismiss IntelliFill');
-    close.textContent = '?';
+    close.textContent = '×';
     header.append(brand, close);
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
@@ -60,14 +96,8 @@ export default defineUnlistedScript(() => {
       button.disabled = true;
       status.textContent = 'Matching your information…';
       try {
-        const result = (await browser.runtime.sendMessage({ channel: 'intellifill-autofill' })) as {
-          ok: boolean;
-          value?: { filled: number; total: number };
-          error?: string;
-        };
-        if (!result?.ok || !result.value) throw new Error(result?.error || 'Unable to autofill. Try again.');
-        status.textContent = `${result.value.filled} fields filled. Complete the remaining answers and IntelliFill will remember them.`;
-        button.textContent = 'Fill remaining fields';
+        openPanel(await requestAutofill());
+        promptHost?.remove();
       } catch (error) {
         status.textContent = (error as Error).message;
       } finally {
@@ -166,13 +196,17 @@ export default defineUnlistedScript(() => {
       void browser.runtime
         .sendMessage({ channel: 'intellifill-learn', documentToken: session.documentToken, ...captured })
         .then((response: { ok?: boolean; saved?: false | { kind: string; label: string } } | undefined) => {
-          if (response?.ok && response.saved && response.saved.kind !== 'known')
+          if (!panel && response?.ok && response.saved && response.saved.kind !== 'known')
             showSaved(response.saved.label);
         })
         .catch(() => undefined);
   }
   function learnEdited(event: Event) {
-    if (event.isTrusted) learnControl(event.composedPath()[0]);
+    if (!event.isTrusted) return;
+    const control = event.composedPath()[0];
+    learnControl(control);
+    const id = panel && control instanceof HTMLElement ? session.idOf(control) : undefined;
+    if (id && panel?.has(id)) panel.sync(id);
   }
   document.addEventListener('change', learnEdited, true);
   document.addEventListener('focusout', learnEdited, true);
