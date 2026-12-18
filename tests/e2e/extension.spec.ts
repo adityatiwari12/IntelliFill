@@ -15,9 +15,10 @@ test('encrypted vault, approved autofill and undo in a real Chromium extension',
   manifest.content_scripts[0].matches = ['http://127.0.0.1/*'];
   await writeFile(manifestPath, JSON.stringify(manifest));
   const fixture = await readFile(resolve('tests/fixtures/application.html'));
-  const server = createServer((_request, response) => {
+  const questions = await readFile(resolve('tests/fixtures/question-form.html'));
+  const server = createServer((request, response) => {
     response.setHeader('Content-Type', 'text/html');
-    response.end(fixture);
+    response.end(request.url?.startsWith('/questions') ? questions : fixture);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -128,6 +129,22 @@ test('encrypted vault, approved autofill and undo in a real Chromium extension',
     await nextApplication.keyboard.press('Tab');
     await expect(nextApplication.locator('input[name="graduationDate"]')).toHaveValue('2028-01-01');
     await expect(nextApplication.locator('body')).not.toHaveAttribute('data-submitted', 'true');
+    // Conversational application form: question-style labels and a plain-text email box.
+    const questionForm = await context.newPage();
+    await questionForm.goto(`http://127.0.0.1:${address.port}/questions`);
+    const questionPrompt = questionForm.locator('[data-intellifill-autofill]');
+    await expect(questionPrompt).toBeVisible();
+    const questionBounds = await questionPrompt.boundingBox();
+    if (!questionBounds) throw new Error('Autofill prompt was not visible');
+    await questionForm.mouse.click(
+      questionBounds.x + questionBounds.width / 2,
+      questionBounds.y + questionBounds.height - 28,
+    );
+    await expect(questionForm.locator('#q-name')).toHaveValue('Ada Lovelace');
+    await expect(questionForm.locator('#q-email')).toHaveValue('ada@example.test');
+    await expect(questionForm.locator('#q-phone')).toHaveValue('+919876543210');
+    await expect(questionForm.locator('body')).not.toHaveAttribute('data-submitted', 'true');
+    console.log('Question-style form filled');
     await dashboard.reload();
     await expect(dashboard.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
     await dashboard.getByRole('button', { name: 'Personal Vault', exact: true }).click();

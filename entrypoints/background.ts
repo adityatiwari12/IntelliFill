@@ -18,6 +18,7 @@ import type {
   FieldDescriptor,
   FillResult,
   ReportRow,
+  ReviewField,
   ScanResult,
   Selection,
 } from '../core/types';
@@ -211,6 +212,26 @@ async function fill(planId: string, selections: Selection[]): Promise<FillResult
   }
   return results;
 }
+/**
+ * What one-click autofill writes without asking. The user reviews everything in the page panel,
+ * so a clear, non-sensitive best match is filled; close calls are left as one-click suggestions.
+ */
+function autoChoice(item: ReviewField) {
+  const top = item.candidates[0];
+  if (
+    !top ||
+    !item.field.supported ||
+    item.field.populated ||
+    item.field.type === 'checkbox' ||
+    top.sensitive
+  )
+    return undefined;
+  if (item.status === 'ready') return top;
+  const rival = item.candidates.find((candidate) => candidate.value !== top.value);
+  const margin = rival ? top.score - rival.score : Infinity;
+  const needed = top.explanation === 'Local semantic similarity' ? 85 : 80;
+  return top.score >= needed && margin >= 6 ? top : undefined;
+}
 /** Everything the on-page review panel needs: what was filled, what needs one click, what is empty. */
 function autofillReport(scanned: ScanResult, selections: Selection[], results: FillResult[]): AutofillReport {
   const outcome = new Map(results.map((result) => [result.fieldId, result]));
@@ -227,7 +248,9 @@ function autofillReport(scanned: ScanResult, selections: Selection[], results: F
       const result = outcome.get(field.id);
       const seen = new Set<string>();
       const suggestions = candidates
-        .filter((candidate) => candidate.compatible && !seen.has(candidate.value) && seen.add(candidate.value))
+        .filter(
+          (candidate) => candidate.compatible && !seen.has(candidate.value) && seen.add(candidate.value),
+        )
         .slice(0, 4)
         .map((candidate) => ({ value: candidate.value, source: candidate.label }));
       const filled = chosen && result?.ok;
@@ -238,7 +261,9 @@ function autofillReport(scanned: ScanResult, selections: Selection[], results: F
         required: field.required,
         options: field.options,
         state: filled ? 'filled' : chosen ? 'failed' : suggestions.length ? 'suggested' : 'empty',
-        value: filled ? (candidates.find((c) => c.entryId === chosen.entryId && c.key === chosen.key)?.value ?? '') : '',
+        value: filled
+          ? (candidates.find((c) => c.entryId === chosen.entryId && c.key === chosen.key)?.value ?? '')
+          : '',
         suggestions,
       };
     });
@@ -386,18 +411,28 @@ export default defineBackground(() => {
           throw new Error('Add your information in IntelliFill, then return here.');
         }
         const scanned = await scan(tabId);
-        const selections = scanned.fields
-          .filter((item) => item.status === 'ready' && item.candidates[0])
-          .map((item) => ({
-            fieldId: item.field.id,
-            entryId: item.candidates[0]!.entryId,
-            key: item.candidates[0]!.key,
-            overwrite: false,
-            sensitiveConfirmed: false,
-            remember: true,
-          }));
+        // Fields the rules could not place get the local semantic model before anything is filled.
+        let fields = scanned.fields;
+        if (fields.some((item) => item.field.supported && item.status === 'attention'))
+          fields = await scanDeadline(semanticMatches(scanned.id), 'semantic timeout').catch(() => fields);
+        const reviewed = { ...scanned, fields };
+        const selections = fields.flatMap((item) => {
+          const choice = autoChoice(item);
+          return choice
+            ? [
+                {
+                  fieldId: item.field.id,
+                  entryId: choice.entryId,
+                  key: choice.key,
+                  overwrite: false,
+                  sensitiveConfirmed: false,
+                  remember: item.status === 'ready',
+                },
+              ]
+            : [];
+        });
         const results = selections.length ? await fill(scanned.id, selections) : [];
-        return autofillReport(scanned, selections, results);
+        return autofillReport(reviewed, selections, results);
       }).then(
         (value) => respond({ ok: true, value }),
         (error) =>

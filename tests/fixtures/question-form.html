@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply for Software Engineer</title>
+    <style>
+      body {
+        font: 16px system-ui;
+        max-width: 760px;
+        margin: 30px auto;
+      }
+      .group {
+        margin: 18px 0;
+      }
+      input,
+      textarea {
+        display: block;
+        width: 100%;
+        padding: 10px;
+        box-sizing: border-box;
+      }
+      .phone {
+        display: flex;
+        gap: 0;
+      }
+      .phone select {
+        width: 90px;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>Apply for this job</h2>
+    <form id="apply">
+      <div class="group">
+        <label for="q-name">What is your full name?<span>*</span></label>
+        <input id="q-name" name="candidate[0]" placeholder="Your full name*" required />
+      </div>
+      <div class="group">
+        <label for="q-resume">Resume<span>*</span></label>
+        <input id="q-resume" type="file" name="candidate[1]" />
+      </div>
+      <div class="group">
+        <label for="q-notes"
+          >Portfolio or LinkedIn link, notice period, anything else we should know (optional)</label
+        >
+        <textarea id="q-notes" name="candidate[2]"></textarea>
+      </div>
+      <div class="group">
+        <label for="q-phone">Phone number (WhatsApp preferred)</label>
+        <div class="phone">
+          <select aria-label="Country code">
+            <option value="+44">GB +44</option>
+            <option value="+91">IN +91</option>
+          </select>
+          <input id="q-phone" name="candidate[3]" type="tel" placeholder="Enter a phone number" />
+        </div>
+      </div>
+      <div class="group">
+        <label for="q-email">What is your email address?<span>*</span></label>
+        <input id="q-email" name="candidate[4]" placeholder="olivia@manatal.com" required />
+      </div>
+      <button type="submit">Submit application</button>
+    </form>
+    <script>
+      document.querySelector('#apply').addEventListener('submit', (e) => {
+        e.preventDefault();
+        document.body.dataset.submitted = 'true';
+      });
+    </script>
+  </body>
+</html>
