@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import { newEntry, newVault } from '../core/catalog';
+import { learnAnswer } from '../core/learning';
+import { fieldSignature, identifyField, rankCandidates, reviewField } from '../core/matching';
+import type { FieldDescriptor, VaultData } from '../core/types';
+
+const SITE = 'https://apply.example.test';
+const OTHER = 'https://other.example.test';
+
+function field(overrides: Partial<FieldDescriptor> = {}): FieldDescriptor {
+  const result: FieldDescriptor = {
+    id: 'field',
+    signature: '',
+    tag: 'input',
+    type: 'text',
+    name: '',
+    htmlId: '',
+    label: '',
+    placeholder: '',
+    autocomplete: '',
+    context: '',
+    required: false,
+    populated: false,
+    pattern: '',
+    maxLength: -1,
+    options: [],
+    supported: true,
+    ...overrides,
+  };
+  result.signature = fieldSignature(result);
+  return result;
+}
+function withPersonalEmail(): VaultData {
+  const vault = newVault();
+  vault.entries.push({
+    ...newEntry('contact'),
+    label: 'Contact information',
+    isDefault: true,
+    values: { email: 'me@gmail.test' },
+  });
+  return vault;
+}
+const top = (input: FieldDescriptor, vault: VaultData, origin = SITE) =>
+  rankCandidates(input, vault, origin)[0];
+
+describe('email purposes', () => {
+  it('identifies college and work email fields, even as plain text inputs', () => {
+    expect(identifyField(field({ label: 'College Email ID' }))?.key).toBe('collegeEmail');
+    expect(identifyField(field({ type: 'email', label: 'University email address' }))?.key).toBe(
+      'collegeEmail',
+    );
+    expect(identifyField(field({ type: 'email', label: 'Work email' }))?.key).toBe('workEmail');
+    expect(identifyField(field({ type: 'email', label: 'Email' }))?.key).toBe('email');
+    expect(identifyField(field({ label: 'Email ID' }))?.key).toBe('email');
+  });
+  it('fills the college email where asked and the personal one everywhere else', () => {
+    const vault = withPersonalEmail();
+    vault.entries[0]!.values.collegeEmail = 'me@college.edu';
+    const college = reviewField(field({ type: 'email', label: 'Student email' }), vault, SITE);
+    expect(college.candidates[0]?.value).toBe('me@college.edu');
+    expect(college.status).toBe('ready');
+    const generic = reviewField(field({ type: 'email', label: 'Email address' }), vault, SITE);
+    expect(generic.candidates[0]?.value).toBe('me@gmail.test');
+    expect(generic.status).toBe('ready');
+  });
+  it('recognises an academic address by its domain when the entry is unlabelled', () => {
+    const vault = withPersonalEmail();
+    vault.entries.push({ ...newEntry('contact'), label: 'Other', values: { email: 'me@iitd.ac.in' } });
+    expect(top(field({ type: 'email', label: 'Institute email' }), vault)?.value).toBe('me@iitd.ac.in');
+    expect(top(field({ type: 'email', label: 'Email' }), vault)?.value).toBe('me@gmail.test');
+  });
+});
+
+describe('learning from typed answers', () => {
+  it('stores a college email the vault did not have, without touching the personal one', () => {
+    const vault = withPersonalEmail();
+    const input = field({ type: 'email', label: 'College email' });
+    expect(learnAnswer(vault, SITE, input, 'me@college.edu')).toMatchObject({ kind: 'added' });
+    expect(vault.entries).toHaveLength(1);
+    expect(vault.entries[0]!.values).toEqual({ email: 'me@gmail.test', collegeEmail: 'me@college.edu' });
+    expect(top(field({ type: 'email', label: 'University email' }), vault, OTHER)?.value).toBe(
+      'me@college.edu',
+    );
+  });
+  it('learns into an empty vault so the next form can be filled', () => {
+    const vault = newVault();
+    learnAnswer(vault, SITE, field({ label: 'First name', autocomplete: 'given-name' }), 'Ada');
+    learnAnswer(vault, SITE, field({ type: 'email', label: 'Email' }), 'ada@example.test');
+    const review = reviewField(field({ label: 'Given name' }), vault, OTHER);
+    expect(review.candidates[0]?.value).toBe('Ada');
+    expect(review.status).toBe('ready');
+    expect(reviewField(field({ type: 'email', label: 'E-mail' }), vault, OTHER).status).toBe('ready');
+  });
+  it('corrects a just-learned value in place instead of creating duplicates', () => {
+    const vault = newVault();
+    const input = field({ label: 'Roll number' });
+    learnAnswer(vault, SITE, input, '21CS1');
+    expect(learnAnswer(vault, SITE, input, '21CS10')).toMatchObject({ kind: 'updated' });
+    expect(vault.entries).toHaveLength(1);
+    expect(vault.entries[0]!.values.value).toBe('21CS10');
+    expect(vault.mappings).toHaveLength(1);
+    const name = field({ label: 'First name', autocomplete: 'given-name' });
+    learnAnswer(vault, SITE, name, 'Adq');
+    learnAnswer(vault, SITE, name, 'Ada');
+    expect(vault.entries.filter((entry) => entry.category === 'personal')).toHaveLength(1);
+    expect(top(field({ label: 'First name' }), vault, OTHER)?.value).toBe('Ada');
+  });
+  it('remembers an existing value without saving it again', () => {
+    const vault = withPersonalEmail();
+    expect(learnAnswer(vault, SITE, field({ type: 'email', label: 'Mail' }), 'me@gmail.test')).toMatchObject({
+      kind: 'known',
+    });
+    expect(vault.entries).toHaveLength(1);
+  });
+  it('keeps a site-specific variant without displacing the main value elsewhere', () => {
+    const vault = newVault();
+    vault.entries.push({
+      ...newEntry('personal'),
+      label: 'Personal information',
+      isDefault: true,
+      values: { firstName: 'Ada' },
+    });
+    const input = field({ label: 'First name', autocomplete: 'given-name' });
+    expect(learnAnswer(vault, SITE, input, 'Augusta')).toMatchObject({ kind: 'added' });
+    expect(vault.entries).toHaveLength(2);
+    expect(top(input, vault, SITE)?.value).toBe('Augusta');
+    const elsewhere = reviewField(input, vault, OTHER);
+    expect(elsewhere.candidates[0]?.value).toBe('Ada');
+    expect(elsewhere.status).toBe('ready');
+  });
+  it('links reworded questions to an answer already on file', () => {
+    const vault = newVault();
+    learnAnswer(vault, SITE, field({ label: 'Roll number' }), '21CS10');
+    expect(learnAnswer(vault, OTHER, field({ label: 'Enrollment no.' }), '21CS10')).toMatchObject({
+      kind: 'known',
+    });
+    expect(vault.entries).toHaveLength(1);
+    expect(vault.entries[0]!.aliases).toContain('Enrollment no.');
+    expect(top(field({ label: 'Enrollment no.' }), vault, 'https://third.example.test')?.value).toBe(
+      '21CS10',
+    );
+  });
+});
