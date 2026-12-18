@@ -174,7 +174,14 @@ export function valuePurpose(entry: VaultEntry, key: string, value: string): Pur
   if (isEmailKey(key) && /@[^@]*\.(?:edu|ac)(?:\.[a-z]{2})?$|@[^@]*\.edu\./i.test(value)) return 'college';
   return undefined;
 }
+/** Free-text questions want prose: never a contact detail or a date. */
+const freeText = (field: FieldDescriptor) => field.type === 'textarea' || field.type === 'contenteditable';
 function typeCompatible(key: string, field: FieldDescriptor): boolean {
+  if (
+    freeText(field) &&
+    (key === 'phone' || isEmailKey(key) || /Date$|workStart|workEnd|educationStart/.test(key))
+  )
+    return false;
   if (field.type === 'email') return isEmailKey(key) || key === 'value';
   if (field.type === 'tel') return key === 'phone' || key === 'value';
   if (field.type === 'url') return key.endsWith('Url') || key === 'value';
@@ -350,9 +357,14 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
       ) {
         score = 80;
         explanation = 'Related field wording';
-      } else if (sources.length && aliases.length) {
+      } else if (sources.some((source) => source.length >= 4) && aliases.length) {
+        // Very short attribute values ("why", "q1") match almost anything fuzzily.
         const fuse = new Fuse(aliases, { includeScore: true, threshold: 0.35 });
-        const distance = Math.min(...sources.map((source) => fuse.search(source)[0]?.score ?? 1));
+        const distance = Math.min(
+          ...sources
+            .filter((source) => source.length >= 4)
+            .map((source) => fuse.search(source)[0]?.score ?? 1),
+        );
         if (distance < 0.35) {
           score = Math.round(86 - distance * 60);
           explanation = 'Similar field wording';
@@ -419,7 +431,8 @@ function toCandidate(
     explanation,
     sensitive:
       entry.sensitivity === 'sensitive' ||
-      ['birthDate', 'nationality', 'workAuthorisation', 'expectedCompensation'].includes(key) ||
+      // Routine on student and job forms; real identifiers below still need a confirmation.
+      ['workAuthorisation', 'expectedCompensation'].includes(key) ||
       /\b(?:ssn|social security|passport|aadhaar|aadhar|tax id|national id|bank account|routing number|driver.?s licen[cs]e)\b/i.test(
         `${entry.label} ${field?.label ?? ''} ${field?.name ?? ''}`,
       ),

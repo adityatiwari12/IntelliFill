@@ -203,3 +203,42 @@ describe('question-style application forms', () => {
     expect(top(field({ label: 'Last name' }), vault)?.value).toBe('Tiwari');
   });
 });
+
+describe('student application forms', () => {
+  function student(): VaultData {
+    const vault = newVault();
+    vault.entries.push(
+      {
+        ...newEntry('personal'),
+        label: 'Personal information',
+        isDefault: true,
+        values: { firstName: 'Aarav', lastName: 'Sharma', birthDate: '2004-08-15' },
+      },
+      {
+        ...newEntry('contact'),
+        label: 'Contact information',
+        isDefault: true,
+        values: { email: 'aarav@example.test', phone: '+919876543210' },
+      },
+    );
+    return vault;
+  }
+  it('fills date of birth without an extra confirmation', () => {
+    const dob = reviewField(field({ type: 'date', label: 'Date of Birth', name: 'dob' }), student(), SITE);
+    expect(dob.candidates[0]?.value).toBe('2004-08-15');
+    expect(dob.candidates[0]?.sensitive).toBe(false);
+    expect(dob.status).toBe('ready');
+  });
+  it('never offers a phone number or email for a free-text question', () => {
+    const why = field({
+      type: 'textarea',
+      tag: 'textarea',
+      label: 'Why do you want to intern with us?',
+      name: 'why_us',
+      htmlId: 'why',
+    });
+    const keys = rankCandidates(why, student(), SITE).map((candidate) => candidate.key);
+    expect(keys).not.toContain('phone');
+    expect(keys).not.toContain('email');
+  });
+});
