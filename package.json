@@ -1,0 +1,45 @@
+{
+  "name": "intellifill",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/prepare-assets.mjs",
+    "dev": "wxt",
+    "prebuild": "node scripts/prepare-assets.mjs",
+    "build": "wxt build",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:chrome": "node scripts/chrome-smoke.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write core entrypoints ui tests scripts wxt.config.ts",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@radix-ui/react-dialog": "^1.3.6",
+    "dexie": "^4.0.0",
+    "fuse.js": "^7.0.0",
+    "libphonenumber-js": "^1.13.19",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.58.0",
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@wxt-dev/module-react": "^1.2.0",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^4.0.0",
+    "wxt": "^0.21.5"
+  }
+}
