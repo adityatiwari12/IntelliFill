@@ -394,6 +394,14 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
       }
       if (score && !mapped && entry.tags.includes('learned')) score -= 4;
       if (score && label === 'cardholder name') continue;
+      // A role that has ended is not the answer to "current company / current role".
+      if (
+        score &&
+        entry.category === 'experience' &&
+        /\b(?:current|present)\b/.test(label) &&
+        normalize(entry.values.currentEmployment ?? '') === 'no'
+      )
+        continue;
       if (score <= 0) continue;
       if (entry.profileIds.includes(vault.activeProfileId) || active?.preferredEntryIds.includes(entry.id))
         score += 3;

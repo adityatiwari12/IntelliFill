@@ -242,3 +242,37 @@ describe('student application forms', () => {
     expect(keys).not.toContain('email');
   });
 });
+
+describe('Indian college form wording', () => {
+  function college(): VaultData {
+    const vault = newVault();
+    vault.entries.push(
+      {
+        ...newEntry('education'),
+        label: 'B.Tech',
+        isDefault: true,
+        values: { institution: 'Example Institute', specialisation: 'Computer Science' },
+      },
+      {
+        ...newEntry('experience'),
+        label: 'Past internship',
+        isDefault: true,
+        values: { organisation: 'Past Co', currentEmployment: 'No' },
+      },
+    );
+    return vault;
+  }
+  it('treats college name and branch as exact matches', () => {
+    for (const label of ['College name', 'Name of college', 'Institute name'])
+      expect(reviewField(field({ label }), college(), SITE).status, label).toBe('ready');
+    for (const label of ['Branch', 'Stream', 'Branch / Major'])
+      expect(reviewField(field({ label }), college(), SITE).candidates[0]?.value, label).toBe(
+        'Computer Science',
+      );
+    expect(reviewField(field({ label: 'Branch' }), college(), SITE).status).toBe('ready');
+  });
+  it('does not offer a past employer as the current one', () => {
+    expect(rankCandidates(field({ label: 'Current company' }), college(), SITE)).toEqual([]);
+    expect(rankCandidates(field({ label: 'Company name' }), college(), SITE)[0]?.value).toBe('Past Co');
+  });
+});
