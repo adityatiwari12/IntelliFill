@@ -303,6 +303,10 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
   if (!field.supported) return [];
   const active = vault.profiles.find((profile) => profile.id === vault.activeProfileId);
   const label = contextualLabel(field);
+  // "Branch / Major", "Mobile or WhatsApp number": any one of the alternatives is an exact match.
+  const alternatives = (field.label || '').split(/\s*(?:\/|\bor\b)\s*/i);
+  const labelParts =
+    alternatives.length > 1 ? alternatives.map((part) => canonicalLabel(part)).filter(Boolean) : [];
   const sources = [
     label,
     normalize(field.name),
@@ -344,7 +348,7 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
       ) {
         score = 98;
         explanation = 'Browser autocomplete attribute';
-      } else if (aliases.includes(label)) {
+      } else if (aliases.includes(label) || labelParts.some((part) => aliases.includes(part))) {
         score = 96;
         explanation = 'Exact field label or alias';
       } else if (sources.some((source) => aliases.includes(source))) {
