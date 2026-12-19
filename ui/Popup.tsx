@@ -183,7 +183,8 @@ export function Popup() {
         )}
       </div>
       <footer className="popup-footer">
-        <ShieldCheck size={13} /> Vault unlocked <span className="push">Local only</span>
+        <ShieldCheck size={13} /> Vault unlocked{' '}
+        <span className="push">Local only · v{browser.runtime.getManifest().version}</span>
       </footer>
     </main>
   );
