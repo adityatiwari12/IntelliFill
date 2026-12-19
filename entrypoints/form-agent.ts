@@ -220,7 +220,7 @@ export default defineUnlistedScript(() => {
   const learnedLabels: string[] = [];
   const toastText = document.createElement('span');
   function showSaved(label: string) {
-    if (!document.body || !isTop || panel) return;
+    if (!document.body || !isTop) return;
     if (!learnedLabels.includes(label)) learnedLabels.push(label);
     if (!toastHost) {
       toastHost = document.createElement('div');
@@ -256,8 +256,11 @@ export default defineUnlistedScript(() => {
       void browser.runtime
         .sendMessage({ channel: 'intellifill-learn', documentToken: session.documentToken, ...captured })
         .then((response: { ok?: boolean; saved?: false | { kind: string; label: string } } | undefined) => {
-          if (response?.ok && response.saved && response.saved.kind !== 'known')
-            showSaved(response.saved.label);
+          if (!response?.ok || !response.saved || response.saved.kind === 'known') return;
+          // With the review panel open, the field's own row says it was saved; otherwise a toast does.
+          const id = session.idOf(control);
+          if (id && panel?.has(id)) panel.saved(id);
+          else showSaved(response.saved.label);
         })
         .catch(() => undefined);
   }

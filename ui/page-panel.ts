@@ -257,6 +257,12 @@ export class ReviewPanel {
       `${filled}/${this.views.size} filled` + (missingRequired ? ` · ${missingRequired} required left` : '');
   }
 
+  /** A value typed on the page itself was saved for next time. */
+  saved(fieldId: string) {
+    const view = this.views.get(fieldId);
+    if (view) this.mark(view, 'ok', 'Saved for next time');
+  }
+
   has(fieldId: string) {
     return this.views.has(fieldId);
   }
