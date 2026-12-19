@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { newEntry, newVault } from '../core/catalog';
 import { learnAnswer } from '../core/learning';
-import { fieldSignature, formatValue, identifyField, rankCandidates, reviewField } from '../core/matching';
+import {
+  fieldSignature,
+  formatValue,
+  identifyField,
+  manualCandidates,
+  rankCandidates,
+  reviewField,
+} from '../core/matching';
 import type { FieldDescriptor, VaultData } from '../core/types';
 
 const SITE = 'https://apply.example.test';
@@ -320,6 +327,13 @@ describe('repeated experience and education cards', () => {
     expect(reviewField(card(1, 'Job Title', 'designation'), jobs(), SITE).candidates[0]?.value).toBe(
       'Founder',
     );
+  });
+  it("offers only the card's own record for manual and semantic picks", () => {
+    const offered = manualCandidates(card(2, 'Organisation', 'companyName'), jobs()).map(
+      (item) => item.value,
+    );
+    expect(offered).toContain('Older Co');
+    expect(offered).not.toContain('Newest Co');
   });
   it('leaves a card empty when there are more cards than records', () => {
     expect(reviewField(card(3, 'Company Name', 'companyName'), jobs(), SITE).candidates).toEqual([]);

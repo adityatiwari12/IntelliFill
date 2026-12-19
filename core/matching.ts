@@ -345,6 +345,24 @@ const repeatable: Partial<Record<VaultEntry['category'], string[]>> = {
  * Saved records in the order repeated cards list them: the default first, then the most recent.
  * Card n on a form ("ExperienceDetails[n]") takes the n-th record.
  */
+/**
+ * For a field in a repeated card: 'this' for the record at the card's position, 'other' for
+ * records that belong elsewhere (another position, or the other section), 'free' otherwise.
+ */
+function cardFilter(
+  field: FieldDescriptor,
+  vault: VaultData,
+): (entry: VaultEntry) => 'this' | 'other' | 'free' {
+  const orders = new Map<string, VaultEntry[]>();
+  const section = cardSection(field);
+  return (entry) => {
+    if (field.repeat === undefined || !repeatable[entry.category]) return 'free';
+    // "EducationDetails[0].location" is not a job's location, and the other way round.
+    if (section && section !== entry.category) return 'other';
+    if (!orders.has(entry.category)) orders.set(entry.category, recordOrder(vault, entry.category));
+    return orders.get(entry.category)![field.repeat] === entry ? 'this' : 'other';
+  };
+}
 /** The repeatable section a card field's name or id points at, if it says. */
 function cardSection(field: FieldDescriptor): VaultEntry['category'] | undefined {
   const names = `${field.name} ${field.htmlId}`;
@@ -382,19 +400,12 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
       mapping.version === 1,
   );
   const candidates: Candidate[] = [];
-  const orders = new Map<string, VaultEntry[]>();
-  const section = cardSection(field);
+  const inCard = cardFilter(field, vault);
   for (const entry of vault.entries) {
     if (entry.category === 'payment') continue;
-    // In a repeated card, only the record at the card's position belongs there.
-    let positioned = false;
-    if (field.repeat !== undefined && repeatable[entry.category]) {
-      // "EducationDetails[0].location" is not a job's location, and the other way round.
-      if (section && section !== entry.category) continue;
-      if (!orders.has(entry.category)) orders.set(entry.category, recordOrder(vault, entry.category));
-      if (orders.get(entry.category)![field.repeat] !== entry) continue;
-      positioned = true;
-    }
+    const card = inCard(entry);
+    if (card === 'other') continue;
+    const positioned = card === 'this';
     const values = entryValues(entry);
     for (const [key, raw] of Object.entries(values)) {
       const definition = catalog[entry.category].find((item) => item.key === key);
@@ -525,8 +536,9 @@ function toCandidate(
 }
 export function manualCandidates(field: FieldDescriptor, vault: VaultData): Candidate[] {
   if (!field.supported) return [];
+  const inCard = cardFilter(field, vault);
   return vault.entries
-    .filter((entry) => entry.category !== 'payment')
+    .filter((entry) => entry.category !== 'payment' && inCard(entry) !== 'other')
     .flatMap((entry) =>
       Object.entries(entryValues(entry)).flatMap(([key, raw]) => {
         if (!entryValueCompatible(entry, key, raw, field)) return [];
