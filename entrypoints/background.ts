@@ -14,6 +14,7 @@ import {
 import { manualCandidates, reviewField } from '../core/matching';
 import type {
   AutofillReport,
+  Candidate,
   CapturedAnswer,
   FieldDescriptor,
   FillResult,
@@ -317,6 +318,22 @@ function autoChoice(item: ReviewField) {
   const needed = top.explanation === 'Local semantic similarity' ? 85 : 80;
   return top.score >= needed && margin >= 6 ? top : undefined;
 }
+const reasons: Record<string, string> = {
+  'Previously confirmed mapping': 'you picked this here before',
+  'Browser autocomplete attribute': "the site's autofill hint",
+  'Exact field label or alias': 'matched the label',
+  'Matching field attribute': "matched the field's name",
+  'Related field wording': 'similar wording',
+  'Similar field wording': 'similar wording',
+  'Compatible input type': 'the input type',
+  'Local semantic similarity': 'meaning of the question',
+};
+/** "Mythos · Organisation — matched the label · card 2": shown under a filled field. */
+function explain(candidate: Candidate, field: FieldDescriptor): string {
+  const how = reasons[candidate.explanation] ?? candidate.explanation.toLowerCase();
+  const card = field.repeat !== undefined ? ` · card ${field.repeat + 1}` : '';
+  return `${candidate.label} — ${how}${card}`;
+}
 /** Everything the on-page review panel needs: what was filled, what needs one click, what is empty. */
 function autofillReport(scanned: ScanResult, selections: Selection[], results: FillResult[]): AutofillReport {
   const outcome = new Map(results.map((result) => [result.fieldId, result]));
@@ -339,6 +356,9 @@ function autofillReport(scanned: ScanResult, selections: Selection[], results: F
         .slice(0, 4)
         .map((candidate) => ({ value: candidate.value, source: candidate.label }));
       const filled = chosen && result?.ok;
+      const used = filled
+        ? candidates.find((c) => c.entryId === chosen.entryId && c.key === chosen.key)
+        : undefined;
       return {
         fieldId: field.id,
         label: field.label || field.placeholder || field.name || 'Unnamed field',
@@ -347,9 +367,8 @@ function autofillReport(scanned: ScanResult, selections: Selection[], results: F
         options: field.options,
         state: filled ? 'filled' : chosen ? 'failed' : suggestions.length ? 'suggested' : 'empty',
         frameId: frameOf(field),
-        value: filled
-          ? (candidates.find((c) => c.entryId === chosen.entryId && c.key === chosen.key)?.value ?? '')
-          : '',
+        value: used?.value ?? '',
+        why: used ? explain(used, field) : undefined,
         suggestions,
       };
     });

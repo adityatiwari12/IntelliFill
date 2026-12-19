@@ -173,6 +173,8 @@ export interface ReportRow {
   state: 'filled' | 'suggested' | 'empty' | 'failed';
   value: string;
   suggestions: Suggestion[];
+  /** Why IntelliFill chose the filled value: where it came from and how the field was understood. */
+  why?: string;
   /** Frame that owns the field; 0 (or absent) is the top page. */
   frameId?: number;
 }

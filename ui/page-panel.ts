@@ -45,6 +45,8 @@ button.icon{all:unset;cursor:pointer;padding:2px 7px;color:#a1a1aa;font-size:16p
 button.icon:hover{color:#f4f4f5;background:#27272a}
 button:disabled{opacity:.6;cursor:wait}
 .empty{color:#a1a1aa;padding:12px 0}
+.why{margin-top:4px;font-size:11px;color:#a1a1aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.why b{font-weight:600;color:#c7d2fe}
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -175,6 +177,12 @@ export class ReviewPanel {
       control.setAttribute('placeholder', 'Type once, IntelliFill remembers');
     control.addEventListener('change', () => void this.commit(row.fieldId, control.value));
     root.append(el('div', { className: 'top' }, label, badge), control);
+    if (row.why) {
+      const [source, how] = row.why.split(' — ');
+      root.append(
+        el('div', { className: 'why', title: row.why }, el('b', {}, source ?? ''), how ? ` — ${how}` : ''),
+      );
+    }
     if (row.state !== 'filled' && row.suggestions.length) {
       const chips = el('div', { className: 'chips' });
       for (const suggestion of row.suggestions) {
