@@ -56,6 +56,35 @@ function contextualLabel(field: FieldDescriptor): string {
   if (label === 'name' && /payment|cardholder|billing/.test(ctx)) return 'cardholder name';
   return label;
 }
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+/** Write an ISO date the way a placeholder example shows one: "16 June 2014", "Jun 16, 2014", "June 2014". */
+function likeExample(iso: string, example: string): string | undefined {
+  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+  const sample = example.trim();
+  const word = /[A-Za-z]+/.exec(sample)?.[0] ?? '';
+  const month = MONTHS.find((name) => name.toLowerCase().startsWith(word.toLowerCase()) && word.length >= 3);
+  if (!month) return undefined;
+  const name = word.length > 3 ? MONTHS[m - 1]! : MONTHS[m - 1]!.slice(0, 3);
+  const dayFirst = /^\d{1,2}([ -])[A-Za-z]+\1\d{4}$/.exec(sample);
+  if (dayFirst) return [d, name, y].join(dayFirst[1]);
+  if (/^[A-Za-z]+ \d{1,2},? \d{4}$/.test(sample))
+    return `${name} ${d}${sample.includes(',') ? ',' : ''} ${y}`;
+  if (/^[A-Za-z]+ \d{4}$/.test(sample)) return `${name} ${y}`;
+  return undefined;
+}
 export function formatValue(
   value: string,
   field: FieldDescriptor,
@@ -82,12 +111,13 @@ export function formatValue(
     if (!/^\d{4}-\d{2}-\d{2}$/.test(result)) return null;
     const date = new Date(`${result}T00:00:00Z`);
     if (Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== result) return null;
-  } else if (/Date$/.test(key) && /^\d{4}-\d{2}-\d{2}$/.test(result)) {
+  } else if (/Date$|^(?:workStart|workEnd|educationStart)$/.test(key) && /^\d{4}-\d{2}-\d{2}$/.test(result)) {
     const [y, m, d] = result.split('-');
     const hint = `${field.label} ${field.placeholder}`.toLowerCase();
     if (/dd[/. -]mm[/. -]yyyy/.test(hint)) result = `${d}/${m}/${y}`;
     else if (/mm[/. -]dd[/. -]yyyy/.test(hint)) result = `${m}/${d}/${y}`;
     else if (/graduation year|year of graduation/.test(hint)) result = y!;
+    else result = likeExample(result, field.placeholder) ?? result;
   }
   if (field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result)) return null;
   if (field.type === 'url' || key.endsWith('Url')) {

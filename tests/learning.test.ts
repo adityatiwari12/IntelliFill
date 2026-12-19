@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newEntry, newVault } from '../core/catalog';
 import { learnAnswer } from '../core/learning';
-import { fieldSignature, identifyField, rankCandidates, reviewField } from '../core/matching';
+import { fieldSignature, formatValue, identifyField, rankCandidates, reviewField } from '../core/matching';
 import type { FieldDescriptor, VaultData } from '../core/types';
 
 const SITE = 'https://apply.example.test';
@@ -326,5 +326,32 @@ describe('repeated experience and education cards', () => {
   });
   it('still asks for review when a field is not in a card', () => {
     expect(reviewField(field({ label: 'Company Name' }), jobs(), SITE).status).toBe('attention');
+  });
+});
+
+describe('dates written like the page example', () => {
+  it('follows a day-month-year placeholder for job and course dates', () => {
+    const example = (placeholder: string) => field({ label: 'Date of Joining', placeholder });
+    expect(formatValue('2026-05-01', example('16 June 2014'), 'workStart')).toBe('1 May 2026');
+    expect(formatValue('2026-05-01', example('16-Jun-2014'), 'workEnd')).toBe('1-May-2026');
+    expect(formatValue('2027-06-30', example('June 16, 2014'), 'graduationDate')).toBe('June 30, 2027');
+    expect(formatValue('2027-06-30', example('Jun 2014'), 'educationStart')).toBe('Jun 2027');
+    expect(formatValue('2026-05-01', example('Pick a date'), 'workStart')).toBe('2026-05-01');
+  });
+  it('maps joining, relieving and course wording', () => {
+    const vault = newVault();
+    vault.entries.push(
+      { ...newEntry('experience'), label: 'Job', values: { workStart: '2026-05-01', workEnd: '2026-08-31' } },
+      {
+        ...newEntry('education'),
+        label: 'B.Tech',
+        values: { degree: 'B.Tech', graduationDate: '2027-06-30' },
+      },
+    );
+    const top = (label: string) => rankCandidates(field({ label }), vault, SITE)[0]?.key;
+    expect(top('Date of Joining')).toBe('workStart');
+    expect(top('Date of Relieving')).toBe('workEnd');
+    expect(top('End of Course')).toBe('graduationDate');
+    expect(top('Course')).toBe('degree');
   });
 });
