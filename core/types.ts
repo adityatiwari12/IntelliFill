@@ -53,6 +53,9 @@ export interface VaultDocument {
   tags: string[];
   data: string;
   addedAt: number;
+  lastUsedAt?: number;
+  /** When this document was last attached on each site, so the same choice is made there next time. */
+  usedOn?: Record<string, number>;
 }
 export type ApplicationStatus =
   'Draft' | 'Applied' | 'Under review' | 'Interview' | 'Accepted' | 'Rejected' | 'Withdrawn';
@@ -114,6 +117,9 @@ export interface FieldDescriptor {
   frameId?: number;
   /** Position of the card this field sits in, for repeated sections ("ExperienceDetails[1].company"). */
   repeat?: number;
+  /** Upload fields only: the accept="" list. Present when IntelliFill may attach a document here. */
+  accept?: string;
+  multiple?: boolean;
 }
 export interface Candidate {
   entryId: string;
@@ -177,6 +183,8 @@ export interface ReportRow {
   why?: string;
   /** Frame that owns the field; 0 (or absent) is the top page. */
   frameId?: number;
+  /** Upload fields: stored documents that fit, best first. */
+  documents?: Array<{ id: string; name: string; detail: string }>;
 }
 export interface AutofillReport {
   filled: number;
