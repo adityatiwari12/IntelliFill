@@ -121,6 +121,18 @@ function repeatIndex(el: Control): number | undefined {
     /^(?!(?:field|input|question|answer|entry|item|q)[_-])[A-Za-z]{4,}[_-](\d{1,2})$/i.exec(el.id);
   return found ? Number(found[1]) : undefined;
 }
+/**
+ * Text inputs driven by a date picker: often readonly (typing is blocked, the picker writes the
+ * value) and, for end dates, disabled until the start date is set. Both are filled like typed text;
+ * a field still disabled when its turn comes is skipped.
+ */
+function datePicker(el: Control): boolean {
+  return (
+    isInput(el) &&
+    el.type === 'text' &&
+    /date|joining|relieving|completion/i.test(`${el.name} ${el.id} ${el.className}`)
+  );
+}
 function fieldLabel(el: Control): string {
   const aria = el.getAttribute('aria-label');
   const root = el.getRootNode() as Document | ShadowRoot;
@@ -261,7 +273,9 @@ function descriptor(el: Control, id: string, group: HTMLInputElement[]): FieldDe
       'search',
     ].includes(type) ||
     (type === 'radio' && !group.length && !kind) ||
-    el.matches(':disabled,[readonly],[aria-disabled="true"]') ||
+    (datePicker(el)
+      ? el.matches('[aria-disabled="true"]')
+      : el.matches(':disabled,[readonly],[aria-disabled="true"]')) ||
     (isSelect(el) && el.multiple) ||
     !visible(el);
   const options = kind
@@ -420,6 +434,7 @@ export class FormSession {
         current.signature !== item.signature ||
         formatValue(item.value, current, 'value') !== item.value ||
         group.some((radio) => !visible(radio) || radio.disabled) ||
+        control.matches(':disabled') ||
         (current.populated && !item.overwrite)
       ) {
         results.push({
