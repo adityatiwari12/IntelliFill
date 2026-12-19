@@ -35,6 +35,7 @@ import type { Application, ApplicationStatus, Category, VaultEntry } from '../co
 import { Brand, download, Empty, ErrorNotice, Unlock } from './components';
 import { useVault, type VaultController } from './useVault';
 import { QuickProfile } from './QuickProfile';
+import { suggestedTags } from '../core/documents';
 
 const navigation = [
   { name: 'Overview', icon: LayoutGrid },
@@ -548,7 +549,7 @@ function Documents({ vault }: { vault: VaultController }) {
         name: file.name,
         mime: file.type || 'application/octet-stream',
         size: file.size,
-        tags: [],
+        tags: suggestedTags(file.name),
         data,
         addedAt: Date.now(),
       });
@@ -623,7 +624,9 @@ function Documents({ vault }: { vault: VaultController }) {
         />
       )}
       <div className="notice">
-        <ShieldCheck size={16} /> Download a document and use the website's file picker to attach it yourself.
+        <ShieldCheck size={16} /> IntelliFill attaches these to upload fields when you autofill. Tag each file
+        (resume, cover letter, transcript, photo) or keep the word in its file name; with several resumes, you
+        pick one in the review panel and that site remembers it.
       </div>
       {tagging && (
         <Modal title="Document tags" onClose={() => setTagging(undefined)}>
