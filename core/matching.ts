@@ -497,6 +497,8 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
           explanation = 'Similar field wording';
         }
       }
+      // A loose wording match never puts a paragraph into a one-line box ("Location" vs "Certifications").
+      if (score && score < 94 && !freeText(field) && value.length > 60) continue;
       // A field the catalog already knows ("Middle name") takes only its own key: a near-miss
       // such as "first name" is not an answer to it.
       if (

@@ -451,3 +451,19 @@ describe('fields that ask for a number', () => {
     expect(rankCandidates(field({ label: 'Middle Name' }), student(), SITE)).toEqual([]);
   });
 });
+
+describe('one-line boxes', () => {
+  it('gets no paragraph answers from a loose wording match', () => {
+    const vault = newVault();
+    vault.entries.push({
+      ...newEntry('answers'),
+      label: 'Certifications',
+      values: {
+        answer:
+          'Google Project Management; UiPath Automation Diploma; AWS Cloud Practitioner; IBM Data Analyst',
+      },
+    });
+    expect(rankCandidates(field({ label: 'Location' }), vault, SITE)).toEqual([]);
+    expect(rankCandidates(field({ label: 'Certifications' }), vault, SITE)[0]?.key).toBe('answer');
+  });
+});
