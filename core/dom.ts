@@ -17,6 +17,18 @@ interface Original {
 }
 const ariaChoice = '[role="radiogroup"], [role="listbox"]';
 const selector = `input, textarea, select, [contenteditable="true"], [role="combobox"], [role="textbox"], ${ariaChoice}`;
+/**
+ * Visible text of a label with its parts kept apart: `Upload your resume<span>Optional</span>`
+ * reads "Upload your resume Optional", not "resumeOptional".
+ */
+function spaced(node: Node | null | undefined): string {
+  if (!node) return '';
+  const parts: string[] = [];
+  const walker = node.ownerDocument!.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let current = walker.nextNode(); current; current = walker.nextNode())
+    parts.push(current.nodeValue ?? '');
+  return parts.join(' ');
+}
 const text = (value: string | null | undefined, limit = 300) =>
   (value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit);
 function isInput(el: Control): el is HTMLInputElement {
@@ -106,7 +118,7 @@ function nearbyLabel(el: Control): string {
       if (label.contains(el)) continue;
       const target = label.htmlFor && root.getElementById(label.htmlFor);
       if (target && target !== el) continue;
-      const value = text(label.textContent);
+      const value = text(spaced(label));
       if (value) return value;
     }
   }
@@ -139,20 +151,20 @@ function fieldLabel(el: Control): string {
   const labelled = el
     .getAttribute('aria-labelledby')
     ?.split(/\s+/)
-    .map((id) => root.getElementById(id)?.textContent)
+    .map((id) => spaced(root.getElementById(id)))
     .filter(Boolean)
     .join(' ');
   const labels =
     isInput(el) || isSelect(el) || isTextArea(el)
       ? Array.from(el.labels ?? [])
-          .map((label) => label.textContent)
+          .map((label) => spaced(label))
           .join(' ')
       : '';
   return text(
     aria ||
       labelled ||
       labels ||
-      el.closest('label')?.textContent ||
+      spaced(el.closest('label')) ||
       nearbyLabel(el) ||
       el.getAttribute('placeholder') ||
       el.getAttribute('name') ||
@@ -170,8 +182,8 @@ function contextFor(el: Control): string {
     .join(' ');
   return text(
     [
-      fieldset?.querySelector('legend')?.textContent,
-      heading?.textContent,
+      spaced(fieldset?.querySelector('legend')),
+      spaced(heading),
       region?.getAttribute('aria-label'),
       described,
       el.ownerDocument.title,
@@ -297,7 +309,7 @@ function descriptor(el: Control, id: string, group: HTMLInputElement[]): FieldDe
     name: text(name),
     htmlId: text(el.id),
     label: group.length
-      ? text(el.closest('fieldset')?.querySelector('legend')?.textContent || name || label)
+      ? text(spaced(el.closest('fieldset')?.querySelector('legend')) || name || label)
       : label,
     placeholder: text(el.getAttribute('placeholder')),
     autocomplete: text(autocomplete),
@@ -312,6 +324,9 @@ function descriptor(el: Control, id: string, group: HTMLInputElement[]): FieldDe
     step: text(el.getAttribute('step'), 40),
     options,
     repeat: repeatIndex(el),
+    ...(isInput(el) && type === 'file' && !danger && !el.disabled
+      ? { accept: text(el.accept, 200), multiple: el.multiple }
+      : {}),
     supported: !unsupported,
     reason: unsupported
       ? danger
@@ -330,7 +345,9 @@ function collect(root: Document | ShadowRoot, controls: Control[], depth = 0) {
   if (depth > 8 || controls.length >= 500) return;
   for (const el of root.querySelectorAll<HTMLElement>(selector)) {
     if (controls.length >= 500) break;
-    if (!visible(el) || (isInput(el) && el.type === 'hidden')) continue;
+    // Upload boxes are often a styled dropzone over a hidden file input; those inputs are kept.
+    const upload = isInput(el) && el.type === 'file' && !el.disabled;
+    if ((!visible(el) && !upload) || (isInput(el) && el.type === 'hidden')) continue;
     // A role="radiogroup" wrapping native radios is scanned through the radios themselves.
     if (ariaKind(el) && !ariaItems(el).length) continue;
     controls.push(el);
@@ -606,7 +623,33 @@ export class FormSession {
   }
   read(id: string): string | undefined {
     const found = this.located.get(id);
-    return found && found.control.isConnected ? readControl(found.control, found.group) : undefined;
+    if (!found || !found.control.isConnected) return undefined;
+    const { control } = found;
+    if (isInput(control) && control.type === 'file')
+      return Array.from(control.files ?? [], (file) => file.name).join(', ');
+    return readControl(control, found.group);
+  }
+  private attached = new Set<HTMLInputElement>();
+  /** Put a stored document into an upload field, as if the user had picked it in the file dialog. */
+  attach(id: string, file: { name: string; mime: string; data: string }): FillResult {
+    const found = this.located.get(id);
+    const input = found?.control;
+    if (!input || !isInput(input) || input.type !== 'file' || !input.isConnected || input.disabled)
+      return { fieldId: id, ok: false, reason: 'Upload field is gone' };
+    try {
+      const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], file.name, { type: file.mime, lastModified: Date.now() }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch {
+      return { fieldId: id, ok: false, reason: 'Attach this file on the page' };
+    }
+    if (input.files?.[0]?.name !== file.name)
+      return { fieldId: id, ok: false, reason: 'The site did not accept the file' };
+    this.attached.add(input);
+    return { fieldId: id, ok: true };
   }
   /** Write a value the user chose in the review panel. */
   setValue(id: string, value: string): FillResult {
@@ -664,6 +707,12 @@ export class FormSession {
       }
     });
     this.originals = [];
+    for (const input of this.attached) {
+      if (!input.isConnected) continue;
+      input.value = '';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    this.attached.clear();
     return results;
   }
   focus(id: string) {
