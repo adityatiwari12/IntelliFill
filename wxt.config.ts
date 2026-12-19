@@ -9,7 +9,7 @@ export default defineConfig({
     minimum_chrome_version: '120',
     permissions: ['activeTab', 'scripting', 'storage', 'alarms', 'sidePanel', 'offscreen'],
     host_permissions: ['https://*/*', 'http://*/*'],
-    content_scripts: [{ matches: ['https://*/*', 'http://*/*'], js: ['form-agent.js'], run_at: 'document_idle' }],
+    content_scripts: [{ matches: ['https://*/*', 'http://*/*'], js: ['form-agent.js'], run_at: 'document_idle', all_frames: true }],
     content_security_policy: {
       extension_pages: `script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self'${command === 'serve' ? ' http://localhost:* ws://localhost:*' : ''}; frame-src 'self';`,
     },

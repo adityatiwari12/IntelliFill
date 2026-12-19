@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { FormSession } from '../core/dom';
-import type { AutofillReport } from '../core/types';
+import type { AutofillReport, FillResult } from '../core/types';
 import { ReviewPanel } from '../ui/page-panel';
 
 export default defineUnlistedScript(() => {
@@ -8,7 +8,22 @@ export default defineUnlistedScript(() => {
   if (scope.__intelliFillAgent) return;
   scope.__intelliFillAgent = true;
   const session = new FormSession();
+  // Embedded frames (job-board iframes and the like) do the form work; the top page hosts all IntelliFill UI,
+  // because an auto-sized iframe scrolls with the page and its fixed overlays would sit off-screen.
+  const isTop = window === window.top;
   let panel: ReviewPanel | undefined;
+  /** Fields of the open review that live in embedded frames, with their last known values. */
+  const remote = new Map<string, { frameId: number; value: string }>();
+  async function frameOp<T>(frameId: number, op: string, extra: Record<string, unknown> = {}): Promise<T> {
+    const result = (await browser.runtime.sendMessage({
+      channel: 'intellifill-frame',
+      frameId,
+      op,
+      ...extra,
+    })) as { ok: boolean; value?: T; error?: string } | undefined;
+    if (!result?.ok) throw new Error(result?.error || 'The embedded form is unavailable.');
+    return result.value as T;
+  }
   async function requestAutofill(): Promise<AutofillReport> {
     const result = (await browser.runtime.sendMessage({ channel: 'intellifill-autofill' })) as {
       ok: boolean;
@@ -26,17 +41,55 @@ export default defineUnlistedScript(() => {
       .catch(() => undefined)) as { ok?: boolean; saved?: false | { kind: string } } | undefined;
     return !!(response?.ok && response.saved && response.saved.kind !== 'known');
   }
+  function trackRemote(report: AutofillReport) {
+    remote.clear();
+    for (const row of report.rows)
+      if (row.frameId) remote.set(row.fieldId, { frameId: row.frameId, value: row.value });
+    return report;
+  }
   function openPanel(report: AutofillReport) {
     panel?.host.remove();
+    trackRemote(report);
     panel = new ReviewPanel(report, {
-      setValue: (id, value) => session.setValue(id, value),
-      read: (id) => session.read(id),
-      focus: (id) => session.focus(id),
-      learn: learnField,
-      undo: () => session.undo(),
-      refill: requestAutofill,
+      setValue: async (id, value) => {
+        const field = remote.get(id);
+        if (!field) return session.setValue(id, value);
+        const result = await frameOp<FillResult>(field.frameId, 'setValue', { fieldId: id, value }).catch(
+          (error: Error): FillResult => ({ fieldId: id, ok: false, reason: error.message }),
+        );
+        if (result.ok) field.value = value;
+        return result;
+      },
+      read: (id) => (remote.has(id) ? remote.get(id)!.value : session.read(id)),
+      focus: (id) => {
+        const field = remote.get(id);
+        if (field) void frameOp(field.frameId, 'focus', { fieldId: id }).catch(() => undefined);
+        else session.focus(id);
+      },
+      learn: (id) => {
+        const field = remote.get(id);
+        return field
+          ? frameOp<boolean>(field.frameId, 'learn', { fieldId: id }).catch(() => false)
+          : learnField(id);
+      },
+      undo: async () => {
+        const results = session.undo();
+        const frames = new Map<number, string[]>();
+        for (const [id, field] of remote)
+          frames.set(field.frameId, [...(frames.get(field.frameId) ?? []), id]);
+        for (const [frameId, ids] of frames) {
+          results.push(...(await frameOp<FillResult[]>(frameId, 'undo').catch((): FillResult[] => [])));
+          const values = await frameOp<Record<string, string | null>>(frameId, 'read', { ids }).catch(
+            () => ({}) as Record<string, string | null>,
+          );
+          for (const id of ids) remote.get(id)!.value = values[id] ?? '';
+        }
+        return results;
+      },
+      refill: async () => trackRemote(await requestAutofill()),
       onClose: () => {
         panel = undefined;
+        remote.clear();
       },
     });
     document.body.append(panel.host);
@@ -46,15 +99,21 @@ export default defineUnlistedScript(() => {
   let promptShown = false;
   let promptUrl = location.href;
   let detectionTimer: ReturnType<typeof setTimeout> | undefined;
-  function showAutofillPrompt() {
+  function showAutofillPrompt(force = false) {
     if (promptUrl !== location.href) {
       promptHost?.remove();
       promptHost = undefined;
       promptUrl = location.href;
       promptShown = false;
     }
-    if (promptShown || !document.body || !session.hasForm()) return;
+    if (promptShown || !document.body || !(force || session.hasForm())) return;
     promptShown = true;
+    if (!isTop) {
+      // Let the top page offer autofill; it fills this frame too.
+      void browser.runtime.sendMessage({ channel: 'intellifill-relay', kind: 'form' }).catch(() => undefined);
+      return;
+    }
+    if (panel) return;
     promptHost = document.createElement('div');
     promptHost.dataset.intellifillAutofill = 'true';
     promptHost.style.cssText =
@@ -161,7 +220,7 @@ export default defineUnlistedScript(() => {
   const learnedLabels: string[] = [];
   const toastText = document.createElement('span');
   function showSaved(label: string) {
-    if (!document.body) return;
+    if (!document.body || !isTop || panel) return;
     if (!learnedLabels.includes(label)) learnedLabels.push(label);
     if (!toastHost) {
       toastHost = document.createElement('div');
@@ -197,7 +256,7 @@ export default defineUnlistedScript(() => {
       void browser.runtime
         .sendMessage({ channel: 'intellifill-learn', documentToken: session.documentToken, ...captured })
         .then((response: { ok?: boolean; saved?: false | { kind: string; label: string } } | undefined) => {
-          if (!panel && response?.ok && response.saved && response.saved.kind !== 'known')
+          if (response?.ok && response.saved && response.saved.kind !== 'known')
             showSaved(response.saved.label);
         })
         .catch(() => undefined);
@@ -206,8 +265,24 @@ export default defineUnlistedScript(() => {
     if (!event.isTrusted) return;
     const control = event.composedPath()[0];
     learnControl(control);
-    const id = panel && control instanceof HTMLElement ? session.idOf(control) : undefined;
-    if (id && panel?.has(id)) panel.sync(id);
+    if (control instanceof HTMLElement) syncPanel(control);
+  }
+  /** Keep the review panel in step with edits made directly on the page (or in an embedded frame). */
+  function syncPanel(control: HTMLElement) {
+    const id = session.idOf(control);
+    if (!id) return;
+    if (isTop) {
+      if (panel?.has(id)) panel.sync(id);
+      return;
+    }
+    void browser.runtime
+      .sendMessage({
+        channel: 'intellifill-relay',
+        kind: 'edited',
+        fieldId: id,
+        value: session.read(id) ?? '',
+      })
+      .catch(() => undefined);
   }
   // Div-based radios and dropdowns (Google Forms and similar) fire no input/change events.
   document.addEventListener('click', (event) => {
@@ -218,8 +293,7 @@ export default defineUnlistedScript(() => {
     setTimeout(() => {
       edited.add(group);
       learnControl(group);
-      const id = panel ? session.idOf(group) : undefined;
-      if (id && panel?.has(id)) panel.sync(id);
+      syncPanel(group);
     }, 60);
   });
   document.addEventListener('change', learnEdited, true);
@@ -294,8 +368,24 @@ export default defineUnlistedScript(() => {
       try {
         let value: unknown;
         if (message.action === 'scan') {
-          value = session.scan();
+          value = { ...session.scan(), origin: location.origin };
           learningEnabled = true;
+        } else if (message.action === 'setValue') value = session.setValue(message.fieldId, message.value);
+        else if (message.action === 'read')
+          value = Object.fromEntries(
+            (message.ids as string[]).map((id) => [id, session.read(id) ?? null] as const),
+          );
+        else if (message.action === 'learn') value = await learnField(message.fieldId);
+        else if (message.action === 'prompt') {
+          if (isTop) showAutofillPrompt(true);
+        } else if (message.action === 'saved') {
+          if (typeof message.label === 'string') showSaved(message.label.slice(0, 120));
+        } else if (message.action === 'edited') {
+          const field = remote.get(message.fieldId);
+          if (field && field.frameId === message.frameId && panel?.has(message.fieldId)) {
+            field.value = message.value;
+            panel.sync(message.fieldId);
+          }
         } else if (message.action === 'capture') value = session.capture(message.documentToken);
         else if (message.action === 'fill') value = await session.fill(message.items, message.documentToken);
         else if (message.action === 'undo') value = session.undo();

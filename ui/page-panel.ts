@@ -2,13 +2,13 @@ import type { AutofillReport, FillResult, ReportRow } from '../core/types';
 
 export interface PanelHooks {
   /** Write a value into the page field. */
-  setValue(fieldId: string, value: string): FillResult;
+  setValue(fieldId: string, value: string): FillResult | Promise<FillResult>;
   /** Current value of the page field. */
   read(fieldId: string): string | undefined;
   focus(fieldId: string): void;
   /** Learn the field's current value. Resolves true when something new was saved. */
   learn(fieldId: string): Promise<boolean>;
-  undo(): FillResult[];
+  undo(): FillResult[] | Promise<FillResult[]>;
   refill(): Promise<AutofillReport>;
   onClose(): void;
 }
@@ -98,8 +98,8 @@ export class ReviewPanel {
     close.setAttribute('aria-label', 'Close review');
     close.addEventListener('click', () => this.close());
     const undo = el('button', { className: 'act', type: 'button', textContent: 'Undo autofill' });
-    undo.addEventListener('click', () => {
-      this.hooks.undo();
+    undo.addEventListener('click', async () => {
+      await this.hooks.undo();
       for (const id of this.views.keys()) this.sync(id);
     });
     const refill = el('button', { className: 'act', type: 'button', textContent: 'Fill new fields' });
@@ -197,7 +197,7 @@ export class ReviewPanel {
   private async commit(fieldId: string, value: string) {
     const view = this.views.get(fieldId);
     if (!view) return;
-    const result = this.hooks.setValue(fieldId, value);
+    const result = await this.hooks.setValue(fieldId, value);
     if (!result.ok) {
       this.mark(view, 'bad', result.reason ?? 'Fill this on the page');
       return;
