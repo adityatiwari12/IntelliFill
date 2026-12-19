@@ -355,3 +355,24 @@ describe('dates written like the page example', () => {
     expect(top('Course')).toBe('degree');
   });
 });
+
+describe('repeated cards stay in their own section', () => {
+  it('does not put a job location into the education card', () => {
+    const vault = newVault();
+    vault.entries.push(
+      { ...newEntry('experience'), label: 'Job', values: { workLocation: 'Remote' } },
+      { ...newEntry('education'), label: 'B.Tech', values: { institution: 'Example Institute' } },
+    );
+    const location = field({ label: 'Location', name: 'EducationDetails[0].location', repeat: 0 });
+    expect(rankCandidates(location, vault, SITE)).toEqual([]);
+    const job = field({ label: 'Location', name: 'ExperienceDetails[0].location', repeat: 0 });
+    expect(rankCandidates(job, vault, SITE)[0]?.value).toBe('Remote');
+  });
+  it('reads "Current Location" as the city', () => {
+    const vault = newVault();
+    vault.entries.push({ ...newEntry('address'), label: 'Home', values: { city: 'Indore' } });
+    expect(reviewField(field({ label: 'Current Location *' }), vault, SITE).candidates[0]?.value).toBe(
+      'Indore',
+    );
+  });
+});

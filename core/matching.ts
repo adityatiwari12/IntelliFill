@@ -337,6 +337,13 @@ const repeatable: Partial<Record<VaultEntry['category'], string[]>> = {
  * Saved records in the order repeated cards list them: the default first, then the most recent.
  * Card n on a form ("ExperienceDetails[n]") takes the n-th record.
  */
+/** The repeatable section a card field's name or id points at, if it says. */
+function cardSection(field: FieldDescriptor): VaultEntry['category'] | undefined {
+  const names = `${field.name} ${field.htmlId}`;
+  const education = /educat|academ|qualif|school|college|universit/i.test(names);
+  const experience = /experien|employ|work|job|compan|intern/i.test(names);
+  return education === experience ? undefined : education ? 'education' : 'experience';
+}
 export function recordOrder(vault: VaultData, category: VaultEntry['category']): VaultEntry[] {
   const [start, end] = repeatable[category] ?? [];
   const latest = (entry: VaultEntry) => entry.values[start!] || entry.values[end!] || '';
@@ -368,11 +375,14 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
   );
   const candidates: Candidate[] = [];
   const orders = new Map<string, VaultEntry[]>();
+  const section = cardSection(field);
   for (const entry of vault.entries) {
     if (entry.category === 'payment') continue;
     // In a repeated card, only the record at the card's position belongs there.
     let positioned = false;
     if (field.repeat !== undefined && repeatable[entry.category]) {
+      // "EducationDetails[0].location" is not a job's location, and the other way round.
+      if (section && section !== entry.category) continue;
       if (!orders.has(entry.category)) orders.set(entry.category, recordOrder(vault, entry.category));
       if (orders.get(entry.category)![field.repeat] !== entry) continue;
       positioned = true;
