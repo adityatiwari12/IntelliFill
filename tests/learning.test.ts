@@ -411,3 +411,11 @@ describe('salary fields', () => {
     expect([expected.candidates[0]?.value, expected.status]).toEqual(['40,000', 'ready']);
   });
 });
+
+describe('learned labels', () => {
+  it('drops the required marker from a new saved question', () => {
+    const vault = newVault();
+    learnAnswer(vault, SITE, field({ label: 'Hostel room number *' }), 'B-204');
+    expect(vault.entries.at(-1)?.label).toBe('Hostel room number');
+  });
+});

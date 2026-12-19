@@ -51,7 +51,8 @@ export function learnAnswer(
   field: FieldDescriptor,
   rawValue: string,
 ): LearnOutcome | false {
-  const label = (field.label || field.name || field.placeholder).trim();
+  // "Current Salary *": the site's required marker is not part of the question.
+  const label = (field.label || field.name || field.placeholder).replace(/\s*\*+\s*$/, '').trim();
   const value = rawValue.trim();
   if (!field.supported || !label || !value) return false;
 
