@@ -1,0 +1,81 @@
+[
+  {
+    "category": "personal",
+    "label": "About you",
+    "values": {
+      "firstName": "Aarav",
+      "lastName": "Sharma",
+      "fullName": "Aarav Sharma",
+      "residenceCountry": "India"
+    }
+  },
+  {
+    "category": "contact",
+    "label": "Contact details",
+    "values": { "email": "aarav.sharma@example.com", "phone": "+919876543210" }
+  },
+  {
+    "category": "address",
+    "label": "Current address",
+    "values": { "city": "Pune", "state": "Maharashtra", "country": "India" }
+  },
+  {
+    "category": "education",
+    "label": "B.Tech",
+    "values": {
+      "institution": "Example Institute of Technology",
+      "degree": "B.Tech",
+      "specialisation": "Computer Science",
+      "educationStart": "2023-08-01",
+      "graduationDate": "2027-06-30",
+      "coursework": "Data Structures, Operating Systems, DBMS, Computer Networks"
+    }
+  },
+  {
+    "category": "experience",
+    "label": "Example Labs",
+    "values": {
+      "organisation": "Example Labs",
+      "jobTitle": "Software Engineering Intern",
+      "employmentType": "Internship",
+      "workLocation": "Remote",
+      "workStart": "2026-05-01",
+      "workEnd": "2026-07-31",
+      "currentEmployment": "No",
+      "responsibilities": "Built REST APIs in Node.js and a React dashboard for internal tools.",
+      "skills": "TypeScript, React, Node.js, PostgreSQL"
+    }
+  },
+  {
+    "category": "links",
+    "label": "Professional links",
+    "values": {
+      "githubUrl": "https://github.com/example-aarav",
+      "linkedinUrl": "https://www.linkedin.com/in/example-aarav/"
+    }
+  },
+  {
+    "category": "answers",
+    "label": "Professional summary",
+    "values": {
+      "summary": "Third-year computer science student who builds full-stack web apps. Interned at Example Labs on internal tools.",
+      "shortBio": "CS student and full-stack developer.",
+      "availability": "Available for a summer internship from May 2027",
+      "noticePeriod": "2 weeks"
+    }
+  },
+  {
+    "category": "answers",
+    "label": "Projects",
+    "aliases": ["projects", "describe a project you built", "tell us about something you built"],
+    "values": {
+      "answer": "Built a campus food-ordering app with React and Supabase, used by 800 students in its first month."
+    }
+  },
+  {
+    "category": "custom",
+    "label": "Year of study",
+    "aliases": ["current year", "which year are you in"],
+    "values": { "value": "3rd year" }
+  }
+]

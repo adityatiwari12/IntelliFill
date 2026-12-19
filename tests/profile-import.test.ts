@@ -127,3 +127,15 @@ describe('merging imported information', () => {
     expect(vault.entries.find((item) => item.label === 'Year of study')?.isDefault).toBe(true);
   });
 });
+
+describe('documented example profile', () => {
+  it('imports docs/profile.example.json without errors', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const text = await readFile(new URL('../docs/profile.example.json', import.meta.url), 'utf8');
+    const entries = importEntries(text, 'profile.example.json');
+    expect(entries).toHaveLength(9);
+    expect(entries.find((entry) => entry.category === 'experience')?.values.organisation).toBe(
+      'Example Labs',
+    );
+  });
+});
