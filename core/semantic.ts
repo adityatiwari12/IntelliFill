@@ -40,7 +40,10 @@ function describe(candidate: Candidate, vault: VaultData): EmbeddingInput {
   const custom = entry.category === 'custom' || candidate.key === 'answer';
   return {
     text: custom
-      ? [entry.label, entry.description, ...entry.aliases].join(' ').slice(0, 500)
+      ? // The answer itself says what it is about ("Built NyayaSetu, a legal-aid assistant…").
+        [entry.label, entry.description, ...entry.aliases, candidate.value.slice(0, 200)]
+          .join(' ')
+          .slice(0, 500)
       : [definition?.label, ...(definition?.aliases ?? [])].join(' '),
     canonical: !custom,
   };
@@ -72,7 +75,10 @@ export async function addSemanticMatches(fields: ReviewField[], vault: VaultData
   const jobs = work.map(({ item, candidates }) => ({
     item,
     fieldIndex: register({
-      text: normalize(`${item.field.label} ${item.field.placeholder} ${item.field.name}`).slice(0, 300),
+      // The question plus the section it sits in: "Location" under "Education Details" means something else.
+      text: normalize(
+        `${item.field.label} ${item.field.placeholder} ${item.field.name} ${item.field.context.slice(0, 160)}`,
+      ).slice(0, 400),
       canonical: false,
     }),
     candidates: candidates.map((candidate) => ({ candidate, index: register(describe(candidate, vault)) })),
