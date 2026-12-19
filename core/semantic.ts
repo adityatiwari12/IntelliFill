@@ -34,20 +34,28 @@ export async function closeSemantic(): Promise<void> {
     /* no active document */
   }
 }
-function describe(candidate: Candidate, vault: VaultData): EmbeddingInput {
+/**
+ * The phrasings a saved value answers to, each embedded on its own: a question is compared with
+ * "town", "city of residence", … one at a time, because a run-on keyword list embeds as noise.
+ */
+function describe(candidate: Candidate, vault: VaultData): EmbeddingInput[] {
   const entry = vault.entries.find((item) => item.id === candidate.entryId)!;
   const definition = catalog[entry.category].find((item) => item.key === candidate.key);
   const custom = entry.category === 'custom' || candidate.key === 'answer';
-  return {
-    text: custom
-      ? // The answer itself says what it is about ("Built NyayaSetu, a legal-aid assistant…").
-        [entry.label, entry.description, ...entry.aliases, candidate.value.slice(0, 200)]
-          .join(' ')
-          .slice(0, 500)
-      : [definition?.label, ...(definition?.aliases ?? [])].join(' '),
-    canonical: !custom,
-  };
+  const phrases = custom
+    ? // The answer itself says what it is about ("Built NyayaSetu, a legal-aid assistant…").
+      [entry.label, entry.description, ...entry.aliases, candidate.value.slice(0, 200)]
+    : [definition?.label, ...(definition?.aliases ?? [])];
+  return [...new Set(phrases.map((phrase) => normalize(phrase ?? '').slice(0, 300)).filter(Boolean))]
+    .slice(0, 12)
+    .map((text) => ({ text, canonical: !custom }));
 }
+/** The question as asked: no page title or attribute names, which drown it out. */
+function question(field: ReviewField['field']): string {
+  return normalize(field.label || field.placeholder || field.name).slice(0, 300);
+}
+/** Similarity 0.45 (weak) to 0.8 (clear) as a score: 0.7 and above may fill on its own (85+). */
+const scoreOf = (similarity: number) => Math.min(92, Math.round(40 + similarity * 65));
 export async function addSemanticMatches(fields: ReviewField[], vault: VaultData): Promise<ReviewField[]> {
   if (running) throw new Error('Deeper matching is already running.');
   const work = fields
@@ -55,6 +63,7 @@ export async function addSemanticMatches(fields: ReviewField[], vault: VaultData
       (item) =>
         item.field.supported &&
         !item.field.populated &&
+        !!question(item.field) &&
         (item.candidates[0]?.score ?? 0) < vault.settings.mediumThreshold,
     )
     .slice(0, 16)
@@ -76,26 +85,24 @@ export async function addSemanticMatches(fields: ReviewField[], vault: VaultData
     item,
     known: identifyField(item.field),
     multiline: item.field.type === 'textarea' || item.field.type === 'contenteditable',
-    fieldIndex: register({
-      // The question plus the section it sits in: "Location" under "Education Details" means something else.
-      text: normalize(
-        `${item.field.label} ${item.field.placeholder} ${item.field.name} ${item.field.context.slice(0, 160)}`,
-      ).slice(0, 400),
-      canonical: false,
-    }),
-    candidates: candidates.map((candidate) => ({ candidate, index: register(describe(candidate, vault)) })),
+    fieldIndex: register({ text: question(item.field), canonical: false }),
+    candidates: candidates.map((candidate) => ({
+      candidate,
+      indexes: describe(candidate, vault).map(register),
+    })),
   }));
-  if (inputs.length > 128) return fields;
+  if (inputs.length > 1024) return fields;
   running = true;
   try {
-    const vectors = await embed(inputs);
+    const vectors: number[][] = [];
+    // The model page takes at most 128 texts per request; canonical phrases are cached after the first run.
+    for (let start = 0; start < inputs.length; start += 128)
+      vectors.push(...(await embed(inputs.slice(start, start + 128))));
     const updates = new Map<string, ReviewField>();
     for (const job of jobs) {
       const vector = vectors[job.fieldIndex];
-      if (!vector) continue;
-      const semantic = job.candidates.flatMap(({ candidate, index }) => {
-        const target = vectors[index];
-        if (!target) return [];
+      if (!vector?.length) continue;
+      const semantic = job.candidates.flatMap(({ candidate, indexes }) => {
         // A field the catalog knows ("Middle name") is answered by its own key only.
         if (
           job.known &&
@@ -105,15 +112,14 @@ export async function addSemanticMatches(fields: ReviewField[], vault: VaultData
           return [];
         // Paragraph answers do not go into one-line boxes like "Location".
         if (!job.multiline && candidate.value.length > 100) return [];
-        const similarity = cosineSimilarity(vector, target);
-        if (similarity < 0.6) return [];
-        return [
-          {
-            ...candidate,
-            score: Math.min(92, Math.round(45 + similarity * 50)),
-            explanation: 'Local semantic similarity',
-          },
-        ];
+        const similarity = Math.max(
+          ...indexes.map((index) => (vectors[index]?.length ? cosineSimilarity(vector, vectors[index]) : 0)),
+        );
+        // Open questions ("Tell us about something you built") are only ever suggested, so a looser
+        // match to a saved answer is still worth showing.
+        const open = job.multiline && /^(?:answer|value)$/.test(candidate.key);
+        if (similarity < (open ? 0.4 : 0.45)) return [];
+        return [{ ...candidate, score: scoreOf(similarity), explanation: 'Local semantic similarity' }];
       });
       const merged = new Map<string, Candidate>();
       for (const candidate of [...job.item.candidates, ...semantic]) {
