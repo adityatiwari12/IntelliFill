@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { catalog } from './catalog';
-import { cosineSimilarity, manualCandidates, normalize } from './matching';
+import { cosineSimilarity, identifyField, manualCandidates, normalize } from './matching';
 import type { Candidate, ReviewField, VaultData } from './types';
 import type { RpcResult } from './rpc';
 
@@ -74,6 +74,8 @@ export async function addSemanticMatches(fields: ReviewField[], vault: VaultData
   }
   const jobs = work.map(({ item, candidates }) => ({
     item,
+    known: identifyField(item.field),
+    multiline: item.field.type === 'textarea' || item.field.type === 'contenteditable',
     fieldIndex: register({
       // The question plus the section it sits in: "Location" under "Education Details" means something else.
       text: normalize(
@@ -94,8 +96,17 @@ export async function addSemanticMatches(fields: ReviewField[], vault: VaultData
       const semantic = job.candidates.flatMap(({ candidate, index }) => {
         const target = vectors[index];
         if (!target) return [];
+        // A field the catalog knows ("Middle name") is answered by its own key only.
+        if (
+          job.known &&
+          job.known.key !== candidate.key &&
+          !/^(?:answer|value)$|Email$|^email$/.test(candidate.key)
+        )
+          return [];
+        // Paragraph answers do not go into one-line boxes like "Location".
+        if (!job.multiline && candidate.value.length > 100) return [];
         const similarity = cosineSimilarity(vector, target);
-        if (similarity < 0.5) return [];
+        if (similarity < 0.6) return [];
         return [
           {
             ...candidate,
