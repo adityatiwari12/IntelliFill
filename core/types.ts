@@ -112,6 +112,8 @@ export interface FieldDescriptor {
   supported: boolean;
   reason?: string;
   frameId?: number;
+  /** Position of the card this field sits in, for repeated sections ("ExperienceDetails[1].company"). */
+  repeat?: number;
 }
 export interface Candidate {
   entryId: string;

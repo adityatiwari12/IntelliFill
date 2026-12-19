@@ -112,6 +112,15 @@ function nearbyLabel(el: Control): string {
   }
   return '';
 }
+/** Index of the repeated card a control belongs to, read from `jobs[1].title`, `jobs.1.title` or `title_1`. */
+function repeatIndex(el: Control): number | undefined {
+  const name = el.getAttribute('name') ?? '';
+  const found =
+    /\[(\d{1,2})\]/.exec(name) ??
+    /\.(\d{1,2})\./.exec(name) ??
+    /^(?!(?:field|input|question|answer|entry|item|q)[_-])[A-Za-z]{4,}[_-](\d{1,2})$/i.exec(el.id);
+  return found ? Number(found[1]) : undefined;
+}
 function fieldLabel(el: Control): string {
   const aria = el.getAttribute('aria-label');
   const root = el.getRootNode() as Document | ShadowRoot;
@@ -288,6 +297,7 @@ function descriptor(el: Control, id: string, group: HTMLInputElement[]): FieldDe
     max: text(el.getAttribute('max'), 40),
     step: text(el.getAttribute('step'), 40),
     options,
+    repeat: repeatIndex(el),
     supported: !unsupported,
     reason: unsupported
       ? danger

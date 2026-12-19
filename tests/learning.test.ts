@@ -282,3 +282,49 @@ describe('Indian college form wording', () => {
     expect(rankCandidates(field({ label: 'Company name' }), college(), SITE)[0]?.value).toBe('Past Co');
   });
 });
+
+describe('repeated experience and education cards', () => {
+  function jobs(): VaultData {
+    const vault = newVault();
+    vault.entries.push(
+      {
+        ...newEntry('experience'),
+        label: 'Older',
+        values: { organisation: 'Older Co', jobTitle: 'Volunteer', workStart: '2024-01-01' },
+      },
+      {
+        ...newEntry('experience'),
+        label: 'Newest',
+        values: { organisation: 'Newest Co', jobTitle: 'Intern', workStart: '2026-05-01' },
+      },
+      {
+        ...newEntry('experience'),
+        label: 'Middle',
+        values: { organisation: 'Middle Co', jobTitle: 'Founder', workStart: '2025-02-01' },
+      },
+    );
+    return vault;
+  }
+  const card = (index: number, label: string, key: string) =>
+    field({ label, name: `ExperienceDetails[${index}].${key}`, htmlId: `${key}_${index}`, repeat: index });
+  it('fills card n with the n-th most recent record, ready without review', () => {
+    const companies = [0, 1, 2].map((index) =>
+      reviewField(card(index, 'Company Name', 'companyName'), jobs(), SITE),
+    );
+    expect(companies.map((item) => item.candidates[0]?.value)).toEqual([
+      'Newest Co',
+      'Middle Co',
+      'Older Co',
+    ]);
+    expect(companies.every((item) => item.status === 'ready')).toBe(true);
+    expect(reviewField(card(1, 'Job Title', 'designation'), jobs(), SITE).candidates[0]?.value).toBe(
+      'Founder',
+    );
+  });
+  it('leaves a card empty when there are more cards than records', () => {
+    expect(reviewField(card(3, 'Company Name', 'companyName'), jobs(), SITE).candidates).toEqual([]);
+  });
+  it('still asks for review when a field is not in a card', () => {
+    expect(reviewField(field({ label: 'Company Name' }), jobs(), SITE).status).toBe('attention');
+  });
+});

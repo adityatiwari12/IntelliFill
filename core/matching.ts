@@ -299,6 +299,21 @@ export function identifyField(field: FieldDescriptor): { category: Category; key
   return undefined;
 }
 const CONFIRMED = 'Previously confirmed mapping';
+const repeatable: Partial<Record<VaultEntry['category'], string[]>> = {
+  experience: ['workStart', 'workEnd'],
+  education: ['educationStart', 'graduationDate'],
+};
+/**
+ * Saved records in the order repeated cards list them: the default first, then the most recent.
+ * Card n on a form ("ExperienceDetails[n]") takes the n-th record.
+ */
+export function recordOrder(vault: VaultData, category: VaultEntry['category']): VaultEntry[] {
+  const [start, end] = repeatable[category] ?? [];
+  const latest = (entry: VaultEntry) => entry.values[start!] || entry.values[end!] || '';
+  return vault.entries
+    .filter((entry) => entry.category === category)
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || latest(b).localeCompare(latest(a)));
+}
 export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin: string): Candidate[] {
   if (!field.supported) return [];
   const active = vault.profiles.find((profile) => profile.id === vault.activeProfileId);
@@ -322,8 +337,16 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
       mapping.version === 1,
   );
   const candidates: Candidate[] = [];
+  const orders = new Map<string, VaultEntry[]>();
   for (const entry of vault.entries) {
     if (entry.category === 'payment') continue;
+    // In a repeated card, only the record at the card's position belongs there.
+    let positioned = false;
+    if (field.repeat !== undefined && repeatable[entry.category]) {
+      if (!orders.has(entry.category)) orders.set(entry.category, recordOrder(vault, entry.category));
+      if (orders.get(entry.category)![field.repeat] !== entry) continue;
+      positioned = true;
+    }
     const values = entryValues(entry);
     for (const [key, raw] of Object.entries(values)) {
       const definition = catalog[entry.category].find((item) => item.key === key);
@@ -407,6 +430,7 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
         score += 3;
       else if (entry.profileIds.length) score -= 5;
       if (entry.isDefault) score += 1;
+      if (positioned) score += 4;
       if (
         entry.category === 'address' &&
         /billing|mailing|permanent|residential/.test(context) &&
