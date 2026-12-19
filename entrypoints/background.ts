@@ -146,13 +146,20 @@ async function scan(tabId?: number): Promise<ScanResult> {
       'Website access is unavailable. Click the extension toolbar icon on that website, or grant site access.',
     );
   }
+  // Saved records per repeatable section, so the page can open one card for each.
+  const records = Object.fromEntries(
+    (['experience', 'education'] as const).map((category) => [
+      category,
+      vault.data.entries.filter((entry) => entry.category === category).length,
+    ]),
+  );
   const scans = await Promise.all(
     frameIds.map((frameId) =>
       scanDeadline(
         sendAgent<{ fields: FieldDescriptor[]; documentToken: string; origin: string }>(
           tab.id,
           'scan',
-          {},
+          { records },
           frameId,
         ),
         'scan timeout',

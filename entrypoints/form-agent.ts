@@ -368,6 +368,7 @@ export default defineUnlistedScript(() => {
       try {
         let value: unknown;
         if (message.action === 'scan') {
+          if (message.records && typeof message.records === 'object') await session.expand(message.records);
           value = { ...session.scan(), origin: location.origin };
           learningEnabled = true;
         } else if (message.action === 'setValue') value = session.setValue(message.fieldId, message.value);
