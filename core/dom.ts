@@ -347,6 +347,46 @@ function collect(root: Document | ShadowRoot, controls: Control[], depth = 0) {
     }
   }
 }
+type Section = 'experience' | 'education';
+const sectionWords: Record<Section, RegExp> = {
+  experience: /experience|employment|employer|work|job|intern|company|organi[sz]ation|designation/i,
+  education: /education|academic|qualification|degree|school|college|universit|institut|course/i,
+};
+/** Visible "+ Add …" controls that open another experience or education card. */
+function addButtons(): Array<{ button: HTMLElement; section: Section }> {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('button, a, [role="button"], input[type="button"]'),
+  ).flatMap((button) => {
+    const label = text(
+      button.getAttribute('aria-label') ||
+        button.textContent ||
+        (button instanceof HTMLInputElement ? button.value : ''),
+    );
+    if (
+      label.length > 60 ||
+      !/^\+?\s*add\b/i.test(label) ||
+      /\b(?:file|attachment|resume|cv|photo|document|skill|cart)s?\b/i.test(label) ||
+      button.matches('[type="submit"], :disabled') ||
+      !visible(button)
+    )
+      return [];
+    const sections = (Object.keys(sectionWords) as Section[]).filter((section) =>
+      sectionWords[section].test(label),
+    );
+    return sections.length === 1 ? [{ button, section: sections[0]! }] : [];
+  });
+}
+/** Number of cards of a section already on the page, told apart by the index in field names. */
+function cardCount(section: Section): number {
+  const controls: Control[] = [];
+  collect(document, controls);
+  return new Set(
+    controls
+      .filter((control) => sectionWords[section].test(`${control.getAttribute('name') ?? ''} ${control.id}`))
+      .map(repeatIndex)
+      .filter((index) => index !== undefined),
+  ).size;
+}
 export class FormSession {
   hasForm(): boolean {
     const candidates = document.querySelectorAll<HTMLElement>(
@@ -413,6 +453,32 @@ export class FormSession {
       fields: [...this.located.values()].map((item) => item.field),
       documentToken: this.documentToken,
     };
+  }
+  private stuck = new WeakSet<HTMLElement>();
+  /**
+   * Open as many "+ Add experience / education" cards as there are saved records, so a single
+   * fill covers every card. Each card is counted by the index in its field names; a button whose
+   * click adds no indexed card is not pressed again.
+   */
+  async expand(records: Partial<Record<Section, number>>): Promise<number> {
+    let added = 0;
+    for (const section of Object.keys(sectionWords) as Section[]) {
+      const wanted = Math.min(records[section] ?? 0, 4);
+      for (let have = cardCount(section); have < wanted; have = cardCount(section)) {
+        const button = addButtons().find((item) => item.section === section && !this.stuck.has(item.button));
+        if (!button) break;
+        activate(button.button);
+        let wait = 0;
+        while (cardCount(section) <= have && wait++ < 12)
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        if (cardCount(section) <= have) {
+          this.stuck.add(button.button);
+          break;
+        }
+        added++;
+      }
+    }
+    return added;
   }
   async fill(
     items: Array<{ fieldId: string; signature: string; value: string; overwrite: boolean }>,
