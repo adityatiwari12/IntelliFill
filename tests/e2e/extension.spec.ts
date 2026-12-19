@@ -16,9 +16,25 @@ test('encrypted vault, approved autofill and undo in a real Chromium extension',
   await writeFile(manifestPath, JSON.stringify(manifest));
   const fixture = await readFile(resolve('tests/fixtures/application.html'));
   const questions = await readFile(resolve('tests/fixtures/question-form.html'));
+  // A second port is a different origin: it stands in for a job board embedding its form on a careers page.
+  const boardServer = createServer((_, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    response.end(questions);
+  });
+  await new Promise<void>((resolve) => boardServer.listen(0, '127.0.0.1', resolve));
+  const board = boardServer.address();
+  if (!board || typeof board === 'string') throw new Error('Test server failed');
+  const careers = `<!doctype html><title>Careers</title><h1>Join us</h1>
+    <iframe id="board" src="http://127.0.0.1:${board.port}/questions" style="width:100%;height:1400px;border:0"></iframe>`;
   const server = createServer((request, response) => {
     response.setHeader('Content-Type', 'text/html');
-    response.end(request.url?.startsWith('/questions') ? questions : fixture);
+    response.end(
+      request.url?.startsWith('/questions')
+        ? questions
+        : request.url?.startsWith('/careers')
+          ? careers
+          : fixture,
+    );
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -145,6 +161,27 @@ test('encrypted vault, approved autofill and undo in a real Chromium extension',
     await expect(questionForm.locator('#q-phone')).toHaveValue('+919876543210');
     await expect(questionForm.locator('body')).not.toHaveAttribute('data-submitted', 'true');
     console.log('Question-style form filled');
+    // Form embedded from another site: the top page offers autofill, fills the frame and reviews it.
+    const careersPage = await context.newPage();
+    await careersPage.goto(`http://127.0.0.1:${address.port}/careers`);
+    const embedded = careersPage.frameLocator('#board');
+    const careersPrompt = careersPage.locator('[data-intellifill-autofill]');
+    await expect(careersPrompt).toBeVisible();
+    const careersBounds = await careersPrompt.boundingBox();
+    if (!careersBounds) throw new Error('Autofill prompt was not visible');
+    await careersPage.mouse.click(
+      careersBounds.x + careersBounds.width / 2,
+      careersBounds.y + careersBounds.height - 28,
+    );
+    await expect(embedded.locator('#q-name')).toHaveValue('Ada Lovelace');
+    await expect(embedded.locator('#q-email')).toHaveValue('ada@example.test');
+    await expect(embedded.locator('#q-phone')).toHaveValue('+919876543210');
+    await expect(careersPage.locator('[data-intellifill-panel]')).toBeVisible();
+    // Typing in the top-page panel writes into the embedded form.
+    await careersPage.keyboard.type('Notice period 30 days');
+    await careersPage.keyboard.press('Tab');
+    await expect(embedded.locator('#q-notes')).toHaveValue('Notice period 30 days');
+    console.log('Embedded cross-origin form filled');
     await dashboard.reload();
     await expect(dashboard.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
     await dashboard.getByRole('button', { name: 'Personal Vault', exact: true }).click();
@@ -154,6 +191,7 @@ test('encrypted vault, approved autofill and undo in a real Chromium extension',
   } finally {
     await context.close();
     server.close();
+    boardServer.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
