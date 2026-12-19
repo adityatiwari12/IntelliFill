@@ -6,6 +6,8 @@ It reads what a form is asking, matches each field to information in your vault,
 
 > **Status:** v0.1.0, in active development. Chrome, Edge and Brave (Manifest V3) are the first targets.
 
+![IntelliFill filling an application form](docs/demo.gif)
+
 ## Highlights
 
 - **Encrypted local vault.** Identity, contact, address, education, employment, links, reusable answers and custom fields are stored with AES-256-GCM in IndexedDB.
