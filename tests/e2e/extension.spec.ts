@@ -146,6 +146,19 @@ test('encrypted vault, approved autofill and undo in a real Chromium extension',
     await expect(nextApplication.locator('input[name="graduationDate"]')).toHaveValue('2028-01-01');
     await expect(nextApplication.locator('body')).not.toHaveAttribute('data-submitted', 'true');
     // Conversational application form: question-style labels and a plain-text email box.
+    // A stored resume is attached to upload fields on its own.
+    const uploadDocument = async (name: string) => {
+      await dashboard.getByRole('button', { name: 'Documents', exact: true }).click();
+      await dashboard.locator('input[type="file"]').setInputFiles({
+        name,
+        mimeType: 'application/pdf',
+        buffer: Buffer.from(`%PDF-1.4 ${name}`),
+      });
+      await expect(dashboard.getByText(name, { exact: true })).toBeVisible();
+    };
+    await uploadDocument('Ada_Lovelace_Resume.pdf');
+    const attachedName = (frame: { locator: (selector: string) => import('@playwright/test').Locator }) =>
+      frame.locator('#q-resume').evaluate((input: HTMLInputElement) => input.files?.[0]?.name ?? '');
     const questionForm = await context.newPage();
     await questionForm.goto(`http://127.0.0.1:${address.port}/questions`);
     const questionPrompt = questionForm.locator('[data-intellifill-autofill]');
@@ -160,6 +173,7 @@ test('encrypted vault, approved autofill and undo in a real Chromium extension',
     await expect(questionForm.locator('#q-email')).toHaveValue('ada@example.test');
     await expect(questionForm.locator('#q-phone')).toHaveValue('+919876543210');
     await expect(questionForm.locator('body')).not.toHaveAttribute('data-submitted', 'true');
+    await expect.poll(() => attachedName(questionForm)).toBe('Ada_Lovelace_Resume.pdf');
     console.log('Question-style form filled');
     // Form embedded from another site: the top page offers autofill, fills the frame and reviews it.
     const careersPage = await context.newPage();
@@ -181,7 +195,61 @@ test('encrypted vault, approved autofill and undo in a real Chromium extension',
     await careersPage.keyboard.type('Notice period 30 days');
     await careersPage.keyboard.press('Tab');
     await expect(embedded.locator('#q-notes')).toHaveValue('Notice period 30 days');
+    await expect.poll(() => attachedName(embedded)).toBe('Ada_Lovelace_Resume.pdf');
     console.log('Embedded cross-origin form filled');
+    // With two resumes IntelliFill does not guess: the review panel asks which one to attach.
+    await uploadDocument('Ada_Lovelace_Resume_Data.pdf');
+    const secondForm = await context.newPage();
+    await secondForm.goto(`http://127.0.0.1:${address.port}/questions`);
+    const secondPrompt = secondForm.locator('[data-intellifill-autofill]');
+    await expect(secondPrompt).toBeVisible();
+    const secondBounds = await secondPrompt.boundingBox();
+    if (!secondBounds) throw new Error('Autofill prompt was not visible');
+    await secondForm.mouse.click(
+      secondBounds.x + secondBounds.width / 2,
+      secondBounds.y + secondBounds.height - 28,
+    );
+    await expect(secondForm.locator('#q-name')).toHaveValue('Ada Lovelace');
+    await expect(secondForm.locator('[data-intellifill-panel]')).toBeVisible();
+    expect(await attachedName(secondForm)).toBe('');
+    // The panel lives in a closed shadow root: reach its chip by keyboard, reading focus from the accessibility tree.
+    const cdp = await context.newCDPSession(secondForm);
+    const focusedName = async () => {
+      const { nodes } = (await cdp.send('Accessibility.getFullAXTree')) as {
+        nodes: Array<{
+          role?: { value?: string };
+          name?: { value?: string };
+          properties?: Array<{ name: string; value: { value: unknown } }>;
+        }>;
+      };
+      const node = nodes.find(
+        (item) =>
+          item.role?.value !== 'RootWebArea' &&
+          item.properties?.some((prop) => prop.name === 'focused' && prop.value.value === true),
+      );
+      return String(node?.name?.value ?? '');
+    };
+    let reached = false;
+    for (let step = 0; step < 40 && !reached; step++) {
+      await secondForm.keyboard.press('Tab');
+      reached = (await focusedName()) === 'Ada_Lovelace_Resume_Data.pdf';
+    }
+    expect(reached).toBe(true);
+    await secondForm.keyboard.press('Enter');
+    await expect.poll(() => attachedName(secondForm)).toBe('Ada_Lovelace_Resume_Data.pdf');
+    // The choice is remembered for this site.
+    const thirdForm = await context.newPage();
+    await thirdForm.goto(`http://127.0.0.1:${address.port}/questions`);
+    const thirdPrompt = thirdForm.locator('[data-intellifill-autofill]');
+    await expect(thirdPrompt).toBeVisible();
+    const thirdBounds = await thirdPrompt.boundingBox();
+    if (!thirdBounds) throw new Error('Autofill prompt was not visible');
+    await thirdForm.mouse.click(
+      thirdBounds.x + thirdBounds.width / 2,
+      thirdBounds.y + thirdBounds.height - 28,
+    );
+    await expect.poll(() => attachedName(thirdForm)).toBe('Ada_Lovelace_Resume_Data.pdf');
+    console.log('Resume attached; chosen resume remembered for the site');
     await dashboard.reload();
     await expect(dashboard.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
     await dashboard.getByRole('button', { name: 'Personal Vault', exact: true }).click();
