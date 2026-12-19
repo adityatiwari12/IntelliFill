@@ -171,6 +171,8 @@ export interface ReportRow {
   state: 'filled' | 'suggested' | 'empty' | 'failed';
   value: string;
   suggestions: Suggestion[];
+  /** Frame that owns the field; 0 (or absent) is the top page. */
+  frameId?: number;
 }
 export interface AutofillReport {
   filled: number;

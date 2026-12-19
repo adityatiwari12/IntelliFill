@@ -26,16 +26,24 @@ import type { RpcResult } from '../core/rpc';
 import { addSemanticMatches, closeSemantic } from '../core/semantic';
 import { learnAnswer, rememberMapping } from '../core/learning';
 
+/** One frame of the page that holds part of the form (0 is the top page). */
+interface PlanFrame {
+  origin: string;
+  documentToken: string;
+}
 interface Plan {
   id: string;
   tabId: number;
   origin: string;
   profileId: string;
   revision: number;
-  documentToken: string;
+  frames: Record<number, PlanFrame>;
   fields: FieldDescriptor[];
   scannedAt: number;
 }
+const frameOf = (field: FieldDescriptor) => field.frameId ?? 0;
+/** Origin the field lives on: an embedded application form keeps its own site's learned mappings. */
+const originOf = (plan: Plan, field: FieldDescriptor) => plan.frames[frameOf(field)]?.origin ?? plan.origin;
 const PLAN_PREFIX = 'intellifill-plan:';
 async function scanDeadline<T>(operation: Promise<T>, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,11 +78,16 @@ function trustedSender(sender: { id?: string; url?: string }): boolean {
     return false;
   }
 }
-async function sendAgent<T>(tabId: number, action: string, extra: Record<string, unknown> = {}): Promise<T> {
+async function sendAgent<T>(
+  tabId: number,
+  action: string,
+  extra: Record<string, unknown> = {},
+  frameId = 0,
+): Promise<T> {
   const response = (await browser.tabs.sendMessage(
     tabId,
     { channel: 'intellifill-agent', action, ...extra },
-    { frameId: 0 },
+    { frameId },
   )) as RpcResult<T> | undefined;
   if (!response) throw new Error('The form is unavailable. Scan the page again.');
   if (!response.ok) throw new Error(response.error);
@@ -104,40 +117,83 @@ async function getPlan(id: string): Promise<Plan> {
 async function clearPlans() {
   const plans = await browser.storage.session.get(null);
   const keys = Object.keys(plans).filter((key) => key.startsWith(PLAN_PREFIX));
-  await Promise.allSettled(keys.map((key) => sendAgent(Number(key.slice(PLAN_PREFIX.length)), 'dispose')));
+  await Promise.allSettled(
+    keys.flatMap((key) => {
+      const plan = plans[key] as Plan;
+      return Object.keys(plan.frames ?? { 0: true }).map((frame) =>
+        sendAgent(plan.tabId, 'dispose', {}, Number(frame)),
+      );
+    }),
+  );
   if (keys.length) await browser.storage.session.remove(keys);
 }
 async function scan(tabId?: number): Promise<ScanResult> {
   const vault = await readVault();
   const tab = await getTab(tabId);
+  let frameIds: number[];
   try {
-    await scanDeadline(
-      browser.scripting.executeScript({ target: { tabId: tab.id }, files: ['/form-agent.js'] }),
+    // Application forms are often embedded from another site (job boards, portals), so every frame is scanned.
+    const injected = await scanDeadline(
+      browser.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        files: ['/form-agent.js'],
+      }),
       'Website is taking too long to respond.',
     );
+    frameIds = [...new Set([0, ...injected.map((item) => item.frameId)])];
   } catch {
     throw new Error(
       'Website access is unavailable. Click the extension toolbar icon on that website, or grant site access.',
     );
   }
-  const { fields, documentToken } = await scanDeadline(
-    sendAgent<{ fields: FieldDescriptor[]; documentToken: string }>(tab.id, 'scan'),
-    'The form took too long to scan. Wait for the website to finish loading and scan again.',
+  const scans = await Promise.all(
+    frameIds.map((frameId) =>
+      scanDeadline(
+        sendAgent<{ fields: FieldDescriptor[]; documentToken: string; origin: string }>(
+          tab.id,
+          'scan',
+          {},
+          frameId,
+        ),
+        'scan timeout',
+      ).then(
+        (value) => ({ frameId, value }),
+        (error: unknown) => ({ frameId, error }),
+      ),
+    ),
   );
-  if (!Array.isArray(fields) || fields.length > 500 || typeof documentToken !== 'string')
-    throw new Error('Invalid form response.');
+  const top = scans.find((item) => item.frameId === 0);
+  if (!top || 'error' in top)
+    throw new Error('The form took too long to scan. Wait for the website to finish loading and scan again.');
+  const frames: Record<number, PlanFrame> = {};
+  const fields: FieldDescriptor[] = [];
+  for (const item of scans) {
+    if ('error' in item) continue;
+    const { fields: found, documentToken, origin } = item.value;
+    if (!Array.isArray(found) || typeof documentToken !== 'string') throw new Error('Invalid form response.');
+    if (item.frameId !== 0 && !found.length) continue;
+    frames[item.frameId] = {
+      documentToken,
+      origin:
+        item.frameId === 0 || typeof origin !== 'string' || !/^https?:\/\//.test(origin)
+          ? tab.origin
+          : origin,
+    };
+    fields.push(...found.map((field) => ({ ...field, frameId: item.frameId })));
+  }
+  if (fields.length > 500) throw new Error('Invalid form response.');
   const plan: Plan = {
     id: crypto.randomUUID(),
     tabId: tab.id,
     origin: tab.origin,
     profileId: vault.data.activeProfileId,
     revision: vault.revision,
-    documentToken,
+    frames,
     fields,
     scannedAt: Date.now(),
   };
   await browser.storage.session.set({ [PLAN_PREFIX + tab.id]: plan });
-  const reviewed = fields.map((field) => reviewField(field, vault.data, tab.origin));
+  const reviewed = fields.map((field) => reviewField(field, vault.data, originOf(plan, field)));
   return {
     id: plan.id,
     tabId: tab.id,
@@ -153,7 +209,7 @@ async function semanticMatches(planId: string) {
   const snapshot = await readVault(false);
   if (snapshot.revision !== plan.revision || snapshot.data.activeProfileId !== plan.profileId)
     throw new Error('Vault or profile changed. Scan again.');
-  const reviewed = plan.fields.map((field) => reviewField(field, snapshot.data, plan.origin));
+  const reviewed = plan.fields.map((field) => reviewField(field, snapshot.data, originOf(plan, field)));
   const enhanced = await addSemanticMatches(reviewed, snapshot.data);
   const status = await vaultStatus();
   if (!status.unlocked || status.revision !== snapshot.revision)
@@ -175,13 +231,13 @@ async function fill(planId: string, selections: Selection[]): Promise<FillResult
       throw new Error('Invalid field selection. Scan again.');
     seen.add(field.id);
     const candidate = [
-      ...reviewField(field, snapshot.data, plan.origin).candidates,
+      ...reviewField(field, snapshot.data, originOf(plan, field)).candidates,
       ...manualCandidates(field, snapshot.data),
     ].find((item) => item.entryId === selection.entryId && item.key === selection.key);
     if (!candidate || !candidate.compatible) throw new Error('Selected value is no longer compatible.');
     if (candidate.sensitive && selection.sensitiveConfirmed !== true)
       throw new Error('Confirm the sensitive field explicitly.');
-    if (candidate.sensitive && !plan.origin.startsWith('https://'))
+    if (candidate.sensitive && !originOf(plan, field).startsWith('https://'))
       throw new Error(
         'Sensitive values require a secure HTTPS website. Enter this value manually if appropriate.',
       );
@@ -189,15 +245,37 @@ async function fill(planId: string, selections: Selection[]): Promise<FillResult
       throw new Error('Confirm replacement of the existing value.');
     return { selection, field, candidate };
   });
-  const results = await sendAgent<FillResult[]>(plan.tabId, 'fill', {
-    documentToken: plan.documentToken,
-    items: approvals.map(({ field, candidate, selection }) => ({
-      fieldId: field.id,
-      signature: field.signature,
-      value: candidate.value,
-      overwrite: selection.overwrite === true,
-    })),
-  });
+  const byFrame = new Map<number, typeof approvals>();
+  for (const approval of approvals) {
+    const frame = frameOf(approval.field);
+    byFrame.set(frame, [...(byFrame.get(frame) ?? []), approval]);
+  }
+  const results = (
+    await Promise.all(
+      [...byFrame].map(([frameId, items]) =>
+        sendAgent<FillResult[]>(
+          plan.tabId,
+          'fill',
+          {
+            documentToken: plan.frames[frameId]?.documentToken,
+            items: items.map(({ field, candidate, selection }) => ({
+              fieldId: field.id,
+              signature: field.signature,
+              value: candidate.value,
+              overwrite: selection.overwrite === true,
+            })),
+          },
+          frameId,
+        ).catch((error: unknown) =>
+          items.map(({ field }) => ({
+            fieldId: field.id,
+            ok: false,
+            reason: error instanceof Error ? error.message : 'Frame unavailable',
+          })),
+        ),
+      ),
+    )
+  ).flat();
   const completed = new Set(results.filter((result) => result.ok).map((result) => result.fieldId));
   if (completed.size) {
     for (const { selection, field, candidate } of approvals) {
@@ -205,7 +283,7 @@ async function fill(planId: string, selections: Selection[]): Promise<FillResult
       const entry = snapshot.data.entries.find((item) => item.id === candidate.entryId);
       if (entry) entry.lastUsedAt = Date.now();
       if (selection.remember === true) {
-        rememberMapping(snapshot.data, plan.origin, field, candidate.entryId, candidate.key);
+        rememberMapping(snapshot.data, originOf(plan, field), field, candidate.entryId, candidate.key);
       }
     }
     await saveVault(snapshot);
@@ -261,6 +339,7 @@ function autofillReport(scanned: ScanResult, selections: Selection[], results: F
         required: field.required,
         options: field.options,
         state: filled ? 'filled' : chosen ? 'failed' : suggestions.length ? 'suggested' : 'empty',
+        frameId: frameOf(field),
         value: filled
           ? (candidates.find((c) => c.entryId === chosen.entryId && c.key === chosen.key)?.value ?? '')
           : '',
@@ -274,9 +353,18 @@ function autofillReport(scanned: ScanResult, selections: Selection[], results: F
   };
 }
 async function captureAnswers(plan: Plan): Promise<CapturedAnswer[]> {
-  const answers = await sendAgent<CapturedAnswer[]>(plan.tabId, 'capture', {
-    documentToken: plan.documentToken,
-  });
+  const answers = (
+    await Promise.all(
+      Object.entries(plan.frames).map(([frameId, frame]) =>
+        sendAgent<CapturedAnswer[]>(
+          plan.tabId,
+          'capture',
+          { documentToken: frame.documentToken },
+          Number(frameId),
+        ),
+      ),
+    )
+  ).flat();
   if (!Array.isArray(answers) || answers.length > plan.fields.length)
     throw new Error('Invalid captured fields.');
   return answers.filter(
@@ -307,7 +395,7 @@ async function learn(planId: string, selected: CapturedAnswer[]): Promise<number
   let count = 0;
   for (const answer of selected) {
     const field = plan.fields.find((item) => item.id === answer.fieldId)!;
-    if (learnAnswer(snapshot.data, plan.origin, field, answer.value)) count++;
+    if (learnAnswer(snapshot.data, originOf(plan, field), field, answer.value)) count++;
   }
   if (count) await saveVault(snapshot);
   return count;
@@ -375,13 +463,22 @@ async function dispatch(action: string, args: unknown[]): Promise<unknown> {
     case 'undo': {
       await readVault();
       const tab = await getTab(typeof args[0] === 'number' ? args[0] : undefined);
-      return sendAgent(tab.id, 'undo');
+      const key = PLAN_PREFIX + tab.id;
+      const plan = (await browser.storage.session.get(key))[key] as Plan | undefined;
+      const frames = plan ? Object.keys(plan.frames).map(Number) : [0];
+      return (
+        await Promise.all(
+          frames.map((frameId) =>
+            sendAgent<FillResult[]>(tab.id, 'undo', {}, frameId).catch((): FillResult[] => []),
+          ),
+        )
+      ).flat();
     }
     case 'focus': {
       await readVault();
       const plan = await getPlan(args[0] as string);
-      if (plan.fields.some((field) => field.id === args[1]))
-        return sendAgent(plan.tabId, 'focus', { fieldId: args[1] });
+      const field = plan.fields.find((item) => item.id === args[1]);
+      if (field) return sendAgent(plan.tabId, 'focus', { fieldId: field.id }, frameOf(field));
       break;
     }
     case 'openVault':
@@ -444,11 +541,12 @@ export default defineBackground(() => {
       message?.channel === 'intellifill-learn' &&
       sender.id === browser.runtime.id &&
       sender.tab?.id !== undefined &&
-      sender.frameId === 0 &&
-      sender.url?.startsWith('http')
+      /^https?:\/\//.test(sender.url ?? '')
     ) {
       const tabId = sender.tab.id;
-      const origin = new URL(sender.url).origin;
+      const frameId = sender.frameId ?? 0;
+      // Embedded forms learn under their own site, matching how they are filled.
+      const origin = new URL(sender.url!).origin;
       void serial(async () => {
         const key = PLAN_PREFIX + tabId;
         const plan = (await browser.storage.session.get(key))[key] as Plan | undefined;
@@ -469,11 +567,14 @@ export default defineBackground(() => {
         if (outcome) {
           const saved = await saveVault(snapshot);
           if (
-            plan?.origin === origin &&
-            plan.documentToken === message.documentToken &&
+            plan?.frames?.[frameId]?.origin === origin &&
+            plan.frames[frameId].documentToken === message.documentToken &&
             plan.revision === snapshot.revision
           )
             await browser.storage.session.set({ [key]: { ...plan, revision: saved.revision } });
+          // Frames cannot show reliable overlays (auto-sized iframes scroll with the page), so the top page tells the user.
+          if (frameId !== 0 && outcome.kind !== 'known')
+            void sendAgent(tabId, 'saved', { label: outcome.label }).catch(() => undefined);
           return outcome;
         }
         return false;
@@ -484,10 +585,71 @@ export default defineBackground(() => {
       return true;
     }
     if (
-      message?.channel === 'intellifill-inline' &&
+      message?.channel === 'intellifill-frame' &&
       sender.id === browser.runtime.id &&
       sender.tab?.id !== undefined &&
       sender.frameId === 0 &&
+      typeof message.frameId === 'number' &&
+      message.frameId > 0 &&
+      ['setValue', 'read', 'focus', 'learn', 'undo'].includes(message.op)
+    ) {
+      // The review panel lives on the top page; it edits fields of embedded forms through here.
+      const tabId = sender.tab.id;
+      void (async () => {
+        const key = PLAN_PREFIX + tabId;
+        const plan = (await browser.storage.session.get(key))[key] as Plan | undefined;
+        const frameId = message.frameId as number;
+        if (!plan?.frames[frameId]) throw new Error('Scan the form again.');
+        const owns = (id: unknown) =>
+          typeof id === 'string' &&
+          plan.fields.some((field) => field.id === id && frameOf(field) === frameId);
+        if (['setValue', 'focus', 'learn'].includes(message.op) && !owns(message.fieldId))
+          throw new Error('Scan the form again.');
+        if (message.op === 'setValue' && (typeof message.value !== 'string' || message.value.length > 8000))
+          throw new Error('Invalid value.');
+        if (message.op === 'read' && (!Array.isArray(message.ids) || !message.ids.every(owns)))
+          throw new Error('Scan the form again.');
+        return sendAgent(
+          tabId,
+          message.op,
+          { fieldId: message.fieldId, value: message.value, ids: message.ids },
+          frameId,
+        );
+      })().then(
+        (value) => respond({ ok: true, value }),
+        (error) =>
+          respond({ ok: false, error: error instanceof Error ? error.message : 'Frame unavailable' }),
+      );
+      return true;
+    }
+    if (
+      message?.channel === 'intellifill-relay' &&
+      sender.id === browser.runtime.id &&
+      sender.tab?.id !== undefined &&
+      sender.frameId !== undefined &&
+      sender.frameId > 0
+    ) {
+      // An embedded frame found a form or saw an edit: the top page shows the prompt and keeps the panel current.
+      const tabId = sender.tab.id;
+      if (message.kind === 'form') void sendAgent(tabId, 'prompt').catch(() => undefined);
+      else if (
+        message.kind === 'edited' &&
+        typeof message.fieldId === 'string' &&
+        message.fieldId.length < 100 &&
+        typeof message.value === 'string' &&
+        message.value.length <= 8000
+      )
+        void sendAgent(tabId, 'edited', {
+          fieldId: message.fieldId,
+          value: message.value,
+          frameId: sender.frameId,
+        }).catch(() => undefined);
+      return;
+    }
+    if (
+      message?.channel === 'intellifill-inline' &&
+      sender.id === browser.runtime.id &&
+      sender.tab?.id !== undefined &&
       typeof message.fieldId === 'string' &&
       message.fieldId.length < 100
     ) {
