@@ -90,6 +90,28 @@ function visible(el: HTMLElement): boolean {
   }
   return true;
 }
+/**
+ * A label sitting next to the control in its own wrapper, for pages whose `for` points at the
+ * wrong id (repeated cards often render `for="companyName"` beside `id="companyName_0"`).
+ */
+function nearbyLabel(el: Control): string {
+  const root = el.getRootNode() as Document | ShadowRoot;
+  let container = el.parentElement;
+  for (let depth = 0; container && depth < 3; depth++, container = container.parentElement) {
+    const controls = Array.from(container.querySelectorAll(selector)).filter(
+      (other) => !(other instanceof HTMLInputElement && other.type === 'hidden'),
+    );
+    if (controls.length > 1) return '';
+    for (const label of Array.from(container.querySelectorAll('label'))) {
+      if (label.contains(el)) continue;
+      const target = label.htmlFor && root.getElementById(label.htmlFor);
+      if (target && target !== el) continue;
+      const value = text(label.textContent);
+      if (value) return value;
+    }
+  }
+  return '';
+}
 function fieldLabel(el: Control): string {
   const aria = el.getAttribute('aria-label');
   const root = el.getRootNode() as Document | ShadowRoot;
@@ -110,6 +132,7 @@ function fieldLabel(el: Control): string {
       labelled ||
       labels ||
       el.closest('label')?.textContent ||
+      nearbyLabel(el) ||
       el.getAttribute('placeholder') ||
       el.getAttribute('name') ||
       el.id,
