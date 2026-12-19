@@ -56,6 +56,33 @@ function contextualLabel(field: FieldDescriptor): string {
   if (label === 'name' && /payment|cardholder|billing/.test(ctx)) return 'cardholder name';
   return label;
 }
+const NUMBER_WORDS = [
+  'zero',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+  'eleven',
+  'twelve',
+];
+/** "2 weeks", "within two weeks", "1 month", "Immediately" -> days. */
+function durationInDays(text: string): number | undefined {
+  const value = text.toLowerCase();
+  if (/\bimmediate(?:ly)?\b|\bright away\b/.test(value)) return 0;
+  const found =
+    /(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(day|week|month)s?\b/.exec(
+      value,
+    );
+  if (!found) return undefined;
+  const count = /\d/.test(found[1]!) ? Number(found[1]) : NUMBER_WORDS.indexOf(found[1]!);
+  return count * { day: 1, week: 7, month: 30 }[found[2] as 'day' | 'week' | 'month'];
+}
 const MONTHS = [
   'January',
   'February',
@@ -118,6 +145,19 @@ export function formatValue(
     else if (/mm[/. -]dd[/. -]yyyy/.test(hint)) result = `${m}/${d}/${y}`;
     else if (/graduation year|year of graduation/.test(hint)) result = y!;
     else result = likeExample(result, field.placeholder) ?? result;
+  }
+  // "Experience (in years)", "Available to join (in days)": only a number belongs here.
+  const unit = /\b(?:in|no\.? of|number of)\s+(years?|months?|days?)\b/i
+    .exec(field.label)?.[1]
+    ?.toLowerCase();
+  if (unit || field.type === 'number') {
+    const plain = result.replace(/,/g, '');
+    if (!/^-?\d+(\.\d+)?$/.test(plain)) {
+      const days =
+        unit?.startsWith('day') || /\bdays?\b/i.test(field.label) ? durationInDays(result) : undefined;
+      if (days === undefined) return null;
+      result = String(days);
+    }
   }
   if (field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result)) return null;
   if (field.type === 'url' || key.endsWith('Url')) {
@@ -392,6 +432,7 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
     canonicalLabel(field.placeholder),
   ].filter(Boolean);
   const context = normalize(field.context);
+  const identified = identifyField(field);
   const learned = vault.mappings.find(
     (mapping) =>
       mapping.origin === origin &&
@@ -456,6 +497,18 @@ export function rankCandidates(field: FieldDescriptor, vault: VaultData, origin:
           explanation = 'Similar field wording';
         }
       }
+      // A field the catalog already knows ("Middle name") takes only its own key: a near-miss
+      // such as "first name" is not an answer to it.
+      if (
+        score &&
+        score < 94 &&
+        identified &&
+        identified.key !== key &&
+        !isEmailKey(key) &&
+        entry.category !== 'custom' &&
+        key !== 'answer'
+      )
+        continue;
       if (
         !score &&
         ((mentionsEmail(field) && isEmailKey(key)) || (field.type === 'tel' && key === 'phone'))

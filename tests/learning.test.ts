@@ -419,3 +419,35 @@ describe('learned labels', () => {
     expect(vault.entries.at(-1)?.label).toBe('Hostel room number');
   });
 });
+
+describe('fields that ask for a number', () => {
+  function student(): VaultData {
+    const vault = newVault();
+    vault.entries.push(
+      { ...newEntry('personal'), label: 'You', values: { firstName: 'Aarav', lastName: 'Sharma' } },
+      { ...newEntry('answers'), label: 'Answers', values: { noticePeriod: '2 weeks' } },
+      {
+        ...newEntry('answers'),
+        label: 'Leadership experience',
+        values: { answer: 'Vice chair of the IEEE student branch for two years.' },
+      },
+    );
+    return vault;
+  }
+  it('offers no text answers to "Experience (in years)"', () => {
+    expect(rankCandidates(field({ label: 'Experience (in years)' }), student(), SITE)).toEqual([]);
+  });
+  it('turns a notice period into days for "Available to join (in days)"', () => {
+    const days = reviewField(
+      field({ type: 'number', label: 'Available To Join (in days) *' }),
+      student(),
+      SITE,
+    );
+    expect([days.candidates[0]?.value, days.status]).toEqual(['14', 'ready']);
+    expect(formatValue('Immediately', field({ label: 'Joining time (in days)' }), 'noticePeriod')).toBe('0');
+    expect(formatValue('within one month', field({ label: 'Notice (in days)' }), 'noticePeriod')).toBe('30');
+  });
+  it('does not offer the first name for a middle name', () => {
+    expect(rankCandidates(field({ label: 'Middle Name' }), student(), SITE)).toEqual([]);
+  });
+});
