@@ -11,6 +11,7 @@ import {
   vaultStatus,
   type VaultSnapshot,
 } from '../core/vault';
+import type { VaultDocument } from '../core/types';
 import { manualCandidates, reviewField } from '../core/matching';
 import type {
   AutofillReport,
@@ -26,6 +27,7 @@ import type {
 import type { RpcResult } from '../core/rpc';
 import { addSemanticMatches, closeSemantic } from '../core/semantic';
 import { learnAnswer, rememberMapping } from '../core/learning';
+import { accepts, documentChoices } from '../core/documents';
 
 /** One frame of the page that holds part of the form (0 is the top page). */
 interface PlanFrame {
@@ -335,7 +337,81 @@ function explain(candidate: Candidate, field: FieldDescriptor): string {
   return `${candidate.label} — ${how}${card}`;
 }
 /** Everything the on-page review panel needs: what was filled, what needs one click, what is empty. */
-function autofillReport(scanned: ScanResult, selections: Selection[], results: FillResult[]): AutofillReport {
+interface Attachment {
+  field: FieldDescriptor;
+  choices: VaultDocument[];
+  attached?: VaultDocument;
+  result?: FillResult;
+}
+/** Upload fields of the plan: attach the one fitting document (or the one chosen on this site before). */
+async function attachDocuments(planId: string): Promise<Attachment[]> {
+  const plan = await getPlan(planId);
+  const { data } = await readVault(false);
+  const uploads = plan.fields.filter((field) => field.accept !== undefined);
+  return Promise.all(
+    uploads.map(async (field) => {
+      const { choices, auto } = documentChoices(field, data.documents, originOf(plan, field));
+      if (!auto || field.populated) return { field, choices };
+      const result = await sendAgent<FillResult>(
+        plan.tabId,
+        'attach',
+        { fieldId: field.id, name: auto.name, mime: auto.mime, data: auto.data },
+        frameOf(field),
+      ).catch((error: Error): FillResult => ({ fieldId: field.id, ok: false, reason: error.message }));
+      return { field, choices, attached: auto, result };
+    }),
+  );
+}
+/** Attach the document the user picked in the review panel, and remember the choice for this site. */
+async function attachChosen(tabId: number, fieldId: unknown, documentId: unknown): Promise<FillResult> {
+  const key = PLAN_PREFIX + tabId;
+  const plan = (await browser.storage.session.get(key))[key] as Plan | undefined;
+  const field = plan?.fields.find((item) => item.id === fieldId && item.accept !== undefined);
+  if (!plan || !field) throw new Error('Scan the form again.');
+  const snapshot = await readVault();
+  const doc = snapshot.data.documents.find((item) => item.id === documentId);
+  if (!doc) throw new Error('That document is no longer in IntelliFill.');
+  if (!accepts(field.accept, doc)) throw new Error(`This field does not take ${doc.name}.`);
+  const result = await sendAgent<FillResult>(
+    tabId,
+    'attach',
+    { fieldId: field.id, name: doc.name, mime: doc.mime, data: doc.data },
+    frameOf(field),
+  );
+  if (result.ok) {
+    const origin = originOf(plan, field);
+    doc.lastUsedAt = Date.now();
+    doc.usedOn = { ...doc.usedOn, [origin]: doc.lastUsedAt };
+    const current = plan.revision === snapshot.revision;
+    const saved = await saveVault(snapshot);
+    if (current) await browser.storage.session.set({ [key]: { ...plan, revision: saved.revision } });
+  }
+  return result;
+}
+const documentDetail = (doc: VaultDocument) =>
+  [`${Math.max(1, Math.ceil(doc.size / 1024))} KB`, ...doc.tags].join(' · ');
+function uploadRow({ field, choices, attached, result }: Attachment): ReportRow {
+  const filled = !!(attached && result?.ok);
+  return {
+    fieldId: field.id,
+    label: field.label || field.placeholder || field.name || 'Upload',
+    type: 'file',
+    required: field.required,
+    options: [],
+    state: filled ? 'filled' : attached ? 'failed' : choices.length ? 'suggested' : 'empty',
+    frameId: frameOf(field),
+    value: filled ? attached!.name : '',
+    why: filled ? (choices.length > 1 ? 'Chosen here before' : 'Your only matching document') : undefined,
+    suggestions: [],
+    documents: choices.map((doc) => ({ id: doc.id, name: doc.name, detail: documentDetail(doc) })),
+  };
+}
+function autofillReport(
+  scanned: ScanResult,
+  selections: Selection[],
+  results: FillResult[],
+  uploads: Attachment[] = [],
+): AutofillReport {
   const outcome = new Map(results.map((result) => [result.fieldId, result]));
   const rows: ReportRow[] = scanned.fields
     .filter(
@@ -372,6 +448,7 @@ function autofillReport(scanned: ScanResult, selections: Selection[], results: F
         suggestions,
       };
     });
+  rows.push(...uploads.map(uploadRow));
   return {
     filled: rows.filter((row) => row.state === 'filled').length,
     total: rows.length,
@@ -555,7 +632,8 @@ export default defineBackground(() => {
             : [];
         });
         const results = selections.length ? await fill(scanned.id, selections) : [];
-        return autofillReport(reviewed, selections, results);
+        const uploads = await attachDocuments(scanned.id).catch((): Attachment[] => []);
+        return autofillReport(reviewed, selections, results, uploads);
       }).then(
         (value) => respond({ ok: true, value }),
         (error) =>
@@ -607,6 +685,20 @@ export default defineBackground(() => {
       }).then(
         (saved) => respond({ ok: true, saved }),
         () => respond({ ok: false }),
+      );
+      return true;
+    }
+    if (
+      message?.channel === 'intellifill-attach' &&
+      sender.id === browser.runtime.id &&
+      sender.tab?.id !== undefined &&
+      sender.frameId === 0
+    ) {
+      const tabId = sender.tab.id;
+      void serial(() => attachChosen(tabId, message.fieldId, message.documentId)).then(
+        (value) => respond({ ok: true, value }),
+        (error) =>
+          respond({ ok: false, error: error instanceof Error ? error.message : 'Unable to attach.' }),
       );
       return true;
     }
