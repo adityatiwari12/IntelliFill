@@ -86,6 +86,21 @@ export default defineUnlistedScript(() => {
         }
         return results;
       },
+      attach: async (id, documentId) => {
+        // The background holds the documents and routes the file to whichever frame owns the field.
+        const response = (await browser.runtime.sendMessage({
+          channel: 'intellifill-attach',
+          fieldId: id,
+          documentId,
+        })) as { ok: boolean; value?: FillResult; error?: string } | undefined;
+        if (!response?.ok || !response.value) throw new Error(response?.error || 'Unable to attach.');
+        const field = remote.get(id);
+        if (field && response.value.ok)
+          field.value = await frameOp<Record<string, string | null>>(field.frameId, 'read', { ids: [id] })
+            .then((values) => values[id] ?? '')
+            .catch(() => field.value);
+        return response.value;
+      },
       refill: async () => trackRemote(await requestAutofill()),
       onClose: () => {
         panel = undefined;
@@ -375,6 +390,12 @@ export default defineUnlistedScript(() => {
           value = { ...session.scan(), origin: location.origin };
           learningEnabled = true;
         } else if (message.action === 'setValue') value = session.setValue(message.fieldId, message.value);
+        else if (message.action === 'attach')
+          value = session.attach(message.fieldId, {
+            name: message.name,
+            mime: message.mime,
+            data: message.data,
+          });
         else if (message.action === 'read')
           value = Object.fromEntries(
             (message.ids as string[]).map((id) => [id, session.read(id) ?? null] as const),

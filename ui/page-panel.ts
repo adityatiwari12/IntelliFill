@@ -9,6 +9,8 @@ export interface PanelHooks {
   /** Learn the field's current value. Resolves true when something new was saved. */
   learn(fieldId: string): Promise<boolean>;
   undo(): FillResult[] | Promise<FillResult[]>;
+  /** Put a stored document into an upload field. */
+  attach(fieldId: string, documentId: string): Promise<FillResult>;
   refill(): Promise<AutofillReport>;
   onClose(): void;
 }
@@ -47,6 +49,8 @@ button:disabled{opacity:.6;cursor:wait}
 .empty{color:#a1a1aa;padding:12px 0}
 .why{margin-top:4px;font-size:11px;color:#a1a1aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .why b{font-weight:600;color:#c7d2fe}
+.chip.on{background:#3730a3;color:#fff;border-color:#a5b4fc}
+.files{font-size:12px;color:#a1a1aa;margin:0}
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -145,7 +149,9 @@ export class ReviewPanel {
   /** Put the cursor in the first field that still needs the user. Call once attached. */
   focusFirst() {
     if (!this.host.isConnected) return;
-    const view = [...this.views.values()].find((item) => !(this.hooks.read(item.row.fieldId) ?? '').trim());
+    const view = [...this.views.values()].find(
+      (item) => item.row.type !== 'file' && !(this.hooks.read(item.row.fieldId) ?? '').trim(),
+    );
     view?.control.focus({ preventScroll: true });
   }
 
@@ -158,6 +164,7 @@ export class ReviewPanel {
     label.addEventListener('click', () => this.hooks.focus(row.fieldId));
     const badge = el('span', { className: 'badge' });
     let control: RowView['control'];
+    if (row.type === 'file') return this.uploadView(row, root, label, badge);
     if (row.options.length) {
       control = el('select');
       control.append(el('option', { value: '', textContent: 'Select…' }));
@@ -198,6 +205,61 @@ export class ReviewPanel {
       root.append(chips);
     }
     this.views.set(row.fieldId, { row, root, control, badge });
+    this.sync(row.fieldId);
+    return root;
+  }
+
+  /** Upload field: shows what is attached, with one chip per stored document that fits. */
+  private uploadView(row: ReportRow, root: HTMLDivElement, label: HTMLElement, badge: HTMLSpanElement) {
+    const documents = row.documents ?? [];
+    const control = el('input', { type: 'text', readOnly: true, tabIndex: -1 });
+    control.setAttribute('aria-label', row.label);
+    control.setAttribute(
+      'placeholder',
+      documents.length
+        ? documents.length > 1
+          ? 'Choose which document to attach'
+          : 'Attach your document'
+        : 'No saved documents fit — add them in IntelliFill',
+    );
+    root.append(el('div', { className: 'top' }, label, badge), control);
+    if (row.why) root.append(el('div', { className: 'why', title: row.why }, row.why));
+    const view: RowView = { row, root, control, badge };
+    if (documents.length) {
+      const chips = el('div', { className: 'chips' });
+      const buttons = documents.map((doc) => {
+        const chip = el('button', { className: 'chip', type: 'button', title: doc.detail }, doc.name);
+        chip.setAttribute('aria-pressed', String(row.value === doc.name));
+        chip.classList.toggle('on', row.value === doc.name);
+        chip.addEventListener('click', async () => {
+          buttons.forEach((item) => (item.disabled = true));
+          this.mark(view, '', 'Attaching…');
+          const result = await this.hooks.attach(row.fieldId, doc.id).catch((error: Error): FillResult => ({
+            fieldId: row.fieldId,
+            ok: false,
+            reason: error.message,
+          }));
+          buttons.forEach((item) => {
+            item.disabled = false;
+            const on = result.ok && item === chip;
+            if (result.ok) {
+              item.classList.toggle('on', on);
+              item.setAttribute('aria-pressed', String(on));
+            }
+          });
+          if (!result.ok) {
+            this.mark(view, 'bad', result.reason ?? 'Attach this file on the page');
+            return;
+          }
+          this.sync(row.fieldId);
+          this.mark(view, 'ok', 'Attached');
+        });
+        return chip;
+      });
+      chips.append(...buttons);
+      root.append(chips);
+    }
+    this.views.set(row.fieldId, view);
     this.sync(row.fieldId);
     return root;
   }
