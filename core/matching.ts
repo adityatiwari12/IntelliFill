@@ -216,6 +216,14 @@ function typeCompatible(key: string, field: FieldDescriptor): boolean {
   if (field.type === 'tel') return key === 'phone' || key === 'value';
   if (field.type === 'url') return key.endsWith('Url') || key === 'value';
   if (field.type === 'date') return /Date$|workStart|workEnd|educationStart|value/.test(key);
+  // Text inputs behind a date picker ("dateOfJoining", "Date of Relieving") take only dates.
+  if (
+    field.type === 'text' &&
+    /\b(?:date|joining|relieving|completion)\b/.test(
+      normalize(`${field.name} ${field.htmlId} ${field.label}`),
+    )
+  )
+    return /Date$|workStart|workEnd|educationStart|value|answer/.test(key);
   return true;
 }
 function entryValueCompatible(

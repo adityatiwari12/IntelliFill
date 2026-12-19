@@ -376,3 +376,12 @@ describe('repeated cards stay in their own section', () => {
     );
   });
 });
+
+describe('date-picker text fields', () => {
+  it('never puts a non-date value into a course start date', () => {
+    const vault = newVault();
+    vault.entries.push({ ...newEntry('education'), label: 'B.Tech', values: { degree: 'B.Tech' } });
+    const start = field({ label: 'Start of Course', name: 'EducationDetails[0].dateOfJoining', repeat: 0 });
+    expect(rankCandidates(start, vault, SITE)).toEqual([]);
+  });
+});
