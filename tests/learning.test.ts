@@ -399,3 +399,15 @@ describe('date-picker text fields', () => {
     expect(rankCandidates(start, vault, SITE)).toEqual([]);
   });
 });
+
+describe('salary fields', () => {
+  it('learns current and expected salary and refills them next time', () => {
+    const vault = newVault();
+    learnAnswer(vault, SITE, field({ label: 'Current Salary *', name: 'currentSalary.amount' }), '25,000');
+    learnAnswer(vault, SITE, field({ label: 'Expected Salary *', name: 'expectedSalary.amount' }), '40,000');
+    const current = reviewField(field({ label: 'Current CTC' }), vault, OTHER);
+    const expected = reviewField(field({ label: 'Expected CTC' }), vault, OTHER);
+    expect([current.candidates[0]?.value, current.status]).toEqual(['25,000', 'ready']);
+    expect([expected.candidates[0]?.value, expected.status]).toEqual(['40,000', 'ready']);
+  });
+});

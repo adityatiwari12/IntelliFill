@@ -526,8 +526,8 @@ function toCandidate(
     explanation,
     sensitive:
       entry.sensitivity === 'sensitive' ||
-      // Routine on student and job forms; real identifiers below still need a confirmation.
-      ['workAuthorisation', 'expectedCompensation'].includes(key) ||
+      // A legal statement: always confirmed. Salaries are the user's own figures and refill like any answer.
+      key === 'workAuthorisation' ||
       /\b(?:ssn|social security|passport|aadhaar|aadhar|tax id|national id|bank account|routing number|driver.?s licen[cs]e)\b/i.test(
         `${entry.label} ${field?.label ?? ''} ${field?.name ?? ''}`,
       ),
