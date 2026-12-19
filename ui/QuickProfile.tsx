@@ -20,6 +20,10 @@ const primaryFields = new Set([
   'githubUrl',
   'linkedinUrl',
   'portfolioUrl',
+  'currentCompensation',
+  'expectedCompensation',
+  'noticePeriod',
+  'availability',
 ]);
 
 function inputType(key: string): string {

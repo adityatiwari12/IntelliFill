@@ -45,7 +45,18 @@ export const profileSections = [
     fields: ['githubUrl', 'linkedinUrl', 'portfolioUrl', 'personalwebsiteUrl', 'leetcodeUrl'],
   },
   { category: 'experience', title: 'Work and skills', fields: ['organisation', 'jobTitle', 'skills'] },
-  { category: 'answers', title: 'About yourself', fields: ['summary', 'careerObjectives'] },
+  {
+    category: 'answers',
+    title: 'About yourself and job preferences',
+    fields: [
+      'summary',
+      'careerObjectives',
+      'currentCompensation',
+      'expectedCompensation',
+      'noticePeriod',
+      'availability',
+    ],
+  },
 ] as const satisfies ReadonlyArray<{ category: Category; title: string; fields: readonly string[] }>;
 
 export type ProfileValues = Partial<Record<Category, Record<string, string>>>;
