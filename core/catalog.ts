@@ -105,7 +105,12 @@ export const catalog: Record<Category, Definition[]> = {
   address: [
     d('address1', 'Street address', ['address line 1', 'street', 'address'], 'address-line1'),
     d('address2', 'Address line 2', ['apartment', 'suite', 'unit'], 'address-line2'),
-    d('city', 'City', ['town', 'locality'], 'address-level2'),
+    d(
+      'city',
+      'City',
+      ['town', 'locality', 'current location', 'current city', 'present location', 'city of residence'],
+      'address-level2',
+    ),
     d('state', 'State / province', ['region', 'province', 'state'], 'address-level1'),
     d('postalCode', 'Postal code', ['zip', 'zip code', 'pincode', 'post code'], 'postal-code'),
     d('country', 'Country', ['country name'], 'country-name'),
