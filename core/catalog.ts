@@ -50,7 +50,12 @@ export const catalog: Record<Category, Definition[]> = {
       ],
       'name',
     ),
-    d('preferredName', 'Preferred name', ['nickname'], 'nickname'),
+    d(
+      'preferredName',
+      'Preferred name',
+      ['nickname', 'what should we call you', 'name you go by'],
+      'nickname',
+    ),
     d('birthDate', 'Date of birth', ['dob', 'birthday'], 'bday'),
     d('nationality', 'Nationality', ['citizenship']),
     d('residenceCountry', 'Country of residence', ['resident country']),
@@ -108,7 +113,15 @@ export const catalog: Record<Category, Definition[]> = {
     d(
       'city',
       'City',
-      ['town', 'locality', 'current location', 'current city', 'present location', 'city of residence'],
+      [
+        'town',
+        'locality',
+        'current location',
+        'current city',
+        'present location',
+        'city of residence',
+        'where do you live',
+      ],
       'address-level2',
     ),
     d('state', 'State / province', ['region', 'province', 'state'], 'address-level1'),
@@ -129,6 +142,7 @@ export const catalog: Record<Category, Definition[]> = {
       'institute name',
       'name of institute',
       'institution name',
+      'where do you study',
     ]),
     d('degree', 'Degree', ['qualification', 'degree level', 'course', 'course name', 'program', 'programme']),
     d('specialisation', 'Specialisation', [
