@@ -31,6 +31,20 @@ function choiceFor(field: ReviewField): Selection | undefined {
       }
     : undefined;
 }
+/** A clear semantic match (high similarity, well ahead of the next value) is pre-selected like a rule match. */
+function semanticChoice(field: ReviewField): Selection | undefined {
+  const top = field.candidates[0];
+  if (
+    !top ||
+    top.explanation !== 'Local semantic similarity' ||
+    top.sensitive ||
+    field.field.type === 'checkbox'
+  )
+    return undefined;
+  const rival = field.candidates.find((candidate) => candidate.value !== top.value);
+  if (top.score < 85 || (rival && top.score - rival.score < 6)) return undefined;
+  return choiceFor({ ...field, status: 'ready' });
+}
 export function Review({ scan, onRefresh }: { scan: ScanResult; onRefresh: () => Promise<void> }) {
   const [selected, setSelected] = useState<Record<string, Selection>>({});
   const [manual, setManual] = useState<Record<string, Candidate[]>>({});
@@ -54,6 +68,9 @@ export function Review({ scan, onRefresh }: { scan: ScanResult; onRefresh: () =>
     setManual({});
     setResult([]);
     setError('');
+    // Fields the rules could not place go to the local model straight away.
+    if (scan.fields.some((item) => item.field.supported && item.status === 'attention'))
+      void findMoreMatches();
   }, [scan.id]);
   const groups = useMemo(() => {
     const grouped: Record<string, ReviewField[]> = {};
@@ -76,7 +93,16 @@ export function Review({ scan, onRefresh }: { scan: ScanResult; onRefresh: () =>
     try {
       const results = await rpc('semantic', scanId);
       const ids = new Set(scan.fields.map((item) => item.field.id));
-      setEnrichment({ scanId, fields: results.filter((item) => ids.has(item.field.id)) });
+      const enriched = results.filter((item) => ids.has(item.field.id));
+      setEnrichment({ scanId, fields: enriched });
+      setSelected((previous) => {
+        const next = { ...previous };
+        for (const item of enriched) {
+          const choice = !next[item.field.id] && semanticChoice(item);
+          if (choice) next[item.field.id] = choice;
+        }
+        return next;
+      });
     } catch (error) {
       setEnrichment({
         scanId,
