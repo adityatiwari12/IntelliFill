@@ -102,24 +102,58 @@ function visible(el: HTMLElement): boolean {
   }
   return true;
 }
+const notTyped = [
+  'checkbox',
+  'radio',
+  'file',
+  'hidden',
+  'submit',
+  'button',
+  'reset',
+  'image',
+  'range',
+  'color',
+];
+/** A box the user types an answer into, as opposed to a dropdown, toggle or button. */
+function typed(el: Element): boolean {
+  if (
+    el.tagName === 'TEXTAREA' ||
+    el.getAttribute('role') === 'textbox' ||
+    (el as HTMLElement).isContentEditable
+  )
+    return true;
+  return el.tagName === 'INPUT' && !notTyped.includes((el as HTMLInputElement).type);
+}
 /**
- * A label sitting next to the control in its own wrapper, for pages whose `for` points at the
- * wrong id (repeated cards often render `for="companyName"` beside `id="companyName_0"`).
+ * A label sitting near the control in its own wrapper, for pages whose `for` points at the wrong
+ * id (repeated cards often render `for="companyName"` beside `id="companyName_0"`) or is missing
+ * (Zoho Recruit nests the input several custom elements below a bare `<label>`). A row may also
+ * hold side controls such as a salutation or dial-code dropdown: the label still belongs to the
+ * one text box, but never to either of two text boxes.
  */
 function nearbyLabel(el: Control): string {
   const root = el.getRootNode() as Document | ShadowRoot;
   let container = el.parentElement;
-  for (let depth = 0; container && depth < 3; depth++, container = container.parentElement) {
-    const controls = Array.from(container.querySelectorAll(selector)).filter(
-      (other) => !(other instanceof HTMLInputElement && other.type === 'hidden'),
+  for (let depth = 0; container && depth < 12; depth++, container = container.parentElement) {
+    if (container === el.ownerDocument.body) return '';
+    const others = Array.from(container.querySelectorAll(selector)).filter(
+      (other) =>
+        other !== el &&
+        !other.contains(el) &&
+        !el.contains(other) &&
+        !(other.tagName === 'INPUT' && (other as HTMLInputElement).type === 'hidden') &&
+        // A closed dropdown's own search box is not a rival text box.
+        (typeof other.getClientRects !== 'function' || other.getClientRects().length > 0),
     );
-    if (controls.length > 1) return '';
+    if (others.length && (!typed(el) || others.some(typed))) return '';
     for (const label of Array.from(container.querySelectorAll('label'))) {
-      if (label.contains(el)) continue;
+      // A label wrapping another control (an "I agree" checkbox) is that control's.
+      if (label.contains(el) || others.some((other) => label.contains(other))) continue;
       const target = label.htmlFor && root.getElementById(label.htmlFor);
       if (target && target !== el) continue;
       const value = text(spaced(label));
-      if (value) return value;
+      // Skip add-on marks such as "@" or "+91" boxes that sit beside the input.
+      if (/\p{L}/u.test(value)) return value;
     }
   }
   return '';
