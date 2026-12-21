@@ -467,3 +467,23 @@ describe('one-line boxes', () => {
     expect(rankCandidates(field({ label: 'Certifications' }), vault, SITE)[0]?.key).toBe('answer');
   });
 });
+
+describe('learning under a machine-made label', () => {
+  it('does not save an answer whose only label is the field name or id', () => {
+    for (const unnamed of [
+      field({ name: 'rec-form_249691000000003169', label: 'rec-form_249691000000003169' }),
+      field({ htmlId: 'inputId', label: 'inputId' }),
+    ]) {
+      const vault = newVault();
+      expect(learnAnswer(vault, SITE, unnamed, '2013-D, Sudama Nagar')).toBe(false);
+      expect(vault.entries).toHaveLength(0);
+      expect(vault.mappings).toHaveLength(0);
+    }
+  });
+
+  it('still learns a recognised field named only by its name attribute', () => {
+    const vault = newVault();
+    const email = field({ name: 'email', label: 'email' });
+    expect(learnAnswer(vault, SITE, email, 'me@example.com')).not.toBe(false);
+  });
+});

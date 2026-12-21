@@ -45,6 +45,12 @@ export interface LearnOutcome {
 const SENSITIVE =
   /\b(?:ssn|social security|passport|aadhaar|aadhar|tax id|national id|bank account|routing number|driver.?s licen[cs]e)\b/i;
 
+/** A label taken from the field's name or id that is a generated token rather than words. */
+function machineLabel(field: FieldDescriptor, label: string): boolean {
+  if (/\s/.test(label) || (label !== field.name && label !== field.htmlId)) return false;
+  return /\d{3,}/.test(label) || /^(?:input|field|text|question|answer|q)[-_]?(?:id|\d*)$/i.test(label);
+}
+
 export function learnAnswer(
   data: VaultData,
   origin: string,
@@ -57,6 +63,9 @@ export function learnAnswer(
   if (!field.supported || !label || !value) return false;
 
   const identified = identifyField(field);
+  // With no visible label, "rec-form_249691000000003169" or "inputId" names nothing a person would
+  // recognise, and a stored answer under it would be offered to unrelated fields elsewhere.
+  if (!identified && machineLabel(field, label)) return false;
   const fallbackCategory =
     field.type === 'textarea' || field.type === 'contenteditable' ? 'answers' : 'custom';
   const { category, key } = identified ?? {
