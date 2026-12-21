@@ -201,8 +201,13 @@ export function formatValue(
     );
     return matching.length === 1 ? matching[0]!.value : null;
   }
-  // Complex validation expressions are untrusted and can be computationally expensive.
-  if (field.pattern && !/^(?:\^)?(?:\[\d-\]|\\d|\[0-9\])\{\d{1,2}\}(?:\$)?$/.test(field.pattern)) return null;
+  // Complex validation expressions are untrusted and can be computationally expensive. Digit
+  // counts and match-anything forms (Zoho Recruit puts pattern=".+" on every box) are safe to run.
+  if (
+    field.pattern &&
+    !/^(?:\^)?(?:(?:\[\d-\]|\\d|\[0-9\])\{\d{1,2}\}|(?:\.|\\S|\[\\s\\S\])[+*])(?:\$)?$/.test(field.pattern)
+  )
+    return null;
   if (field.pattern && !new RegExp(`^(?:${field.pattern})$`).test(result)) return null;
   return result;
 }

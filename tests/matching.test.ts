@@ -94,6 +94,14 @@ describe('matching and formatting', () => {
     expect(formatValue('India', field({ options: [{ label: 'India', value: 'IN' }] }), 'country')).toBe('IN');
     expect(formatValue('2025-02-31', field({ type: 'date' }), 'birthDate')).toBeNull();
   });
+  it('treats a match-anything pattern as no pattern (Zoho Recruit sets pattern=".+")', () => {
+    for (const pattern of ['.+', '.*', '^.+$', '\\S+', '[\\s\\S]*'])
+      expect(formatValue('Aditya', field({ pattern }), 'firstName')).toBe('Aditya');
+    expect(formatValue('', field({ pattern: '.+' }), 'value')).toBeNull();
+    expect(formatValue('two words', field({ pattern: '\\S+' }), 'value')).toBeNull();
+    // Other expressions are still not run.
+    expect(formatValue('Aditya', field({ pattern: '[A-Za-z]+' }), 'firstName')).toBeNull();
+  });
   it('transforms phone numbers only for an explicit format requirement', () => {
     expect(
       formatValue(
