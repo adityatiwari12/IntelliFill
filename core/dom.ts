@@ -145,24 +145,27 @@ function datePicker(el: Control): boolean {
     /date|joining|relieving|completion/i.test(`${el.name} ${el.id} ${el.className}`)
   );
 }
-function fieldLabel(el: Control): string {
+export function fieldLabel(el: Control): string {
   const aria = el.getAttribute('aria-label');
   const root = el.getRootNode() as Document | ShadowRoot;
-  const labelled = el
-    .getAttribute('aria-labelledby')
-    ?.split(/\s+/)
-    .map((id) => spaced(root.getElementById(id)))
-    .filter(Boolean)
-    .join(' ');
+  const labelled = text(
+    el
+      .getAttribute('aria-labelledby')
+      ?.split(/\s+/)
+      .map((id) => spaced(root.getElementById(id)))
+      .join(' '),
+  );
   const labels =
     isInput(el) || isSelect(el) || isTextArea(el)
       ? Array.from(el.labels ?? [])
           .map((label) => spaced(label))
           .join(' ')
       : '';
+  // aria-labelledby wins over aria-label, as in the accessible-name algorithm: Microsoft Forms
+  // puts the widget type ("Single line text") in aria-label and the question in aria-labelledby.
   return text(
-    aria ||
-      labelled ||
+    labelled ||
+      aria ||
       labels ||
       spaced(el.closest('label')) ||
       nearbyLabel(el) ||
